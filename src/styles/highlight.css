@@ -1,0 +1,88 @@
+/* 高亮状态机视觉（design §5.1）：base → cited → pinned → active。 */
+
+/* cited：被引用的块 + 行尾角标。 */
+.lr-doc-content .lr-block.lr-cited {
+  position: relative;
+}
+
+.lr-cited-badges {
+  position: absolute;
+  right: -8px;
+  top: 2px;
+  transform: translateX(100%);
+  display: inline-flex;
+  gap: 4px;
+  user-select: none;
+  z-index: 2;
+}
+
+.lr-badge-chip,
+.lr-badge-more {
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: #eef0e9;
+  color: #7d8465;
+  border: 1px solid #d7dcc6;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.lr-badge-more:hover {
+  background: #e3e8d6;
+}
+
+/* 表格行：角标放进首个单元格，避免溢出。 */
+.lr-doc-content tr[data-block-id] .lr-cited-badges {
+  position: static;
+  transform: none;
+  margin-left: 8px;
+}
+
+/* pinned：左侧细色条（独立于临时高亮）。 */
+.lr-doc-content .lr-block.lr-pinned {
+  border-left: 3px solid var(--lr-pin);
+  padding-left: 10px;
+}
+
+/* active：临时高亮 + 左上角序号角标（与 cited 的行尾位置分离）。 */
+.lr-doc-content .lr-block.lr-active {
+  background: var(--lr-active);
+  outline: 1.5px solid var(--lr-active-border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 4px -4px;
+}
+
+.lr-doc-content .lr-block.lr-active::before {
+  content: attr(data-active-ordinal);
+  position: absolute;
+  left: -6px;
+  top: -10px;
+  background: var(--lr-active-border);
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 1;
+  border-radius: 999px;
+  padding: 3px 6px;
+  z-index: 3;
+}
+
+/* 多个 active 源段落并列时保持一致的视觉强度。 */
+
+/* 重选模式：可选块高亮提示。 */
+.lr-doc-content.lr-select-mode .lr-block {
+  cursor: pointer;
+}
+
+.lr-doc-content.lr-select-mode .lr-block:hover {
+  background: #f0ede6;
+  border-radius: 6px;
+}
+
+.lr-doc-content .lr-block.lr-selected {
+  background: #eee7f6;
+  outline: 1.5px dashed #9a7bc8;
+  border-radius: 6px;
+}

@@ -1,0 +1,259 @@
+/**
+ * Highlight state machine (design §5.1/§5.2): base → cited → pinned →
+ * active, with citation badges, ordinal badges, viewport-off hint and the
+ * manual re-selection mode.
+ *
+ * Pure index/badge logic is exported for unit tests; the class only wires it
+ * to the DOM.
+ */
+
+import type { BlockInfo, Item, MappingDoc, Priority } from "../types";
+
+export interface CitedRef {
+  /** Item id, e.g. "s2". */
+  itemId: string;
+  /** Display label, e.g. "S2". */
+  label: string;
+  /** 1-based ordinal of this source within its item. */
+  ordinal: number;
+  priority: Priority;
+}
+
+/** block_id → citing refs (item order preserved). */
+export function buildReverseIndex(items: Item[]): Map<string, CitedRef[]> {
+  const index = new Map<string, CitedRef[]>();
+  items.forEach((item, i) => {
+    const label = `S${i + 1}`;
+    item.sources.forEach((src, j) => {
+      if (!src.block_id) return;
+      const list = index.get(src.block_id) ?? [];
+      list.push({ itemId: item.id, label, ordinal: j + 1, priority: item.priority });
+      index.set(src.block_id, list);
+    });
+  });
+  return index;
+}
+
+export interface BlockVisual {
+  cited: CitedRef[];
+  pinned: boolean;
+  active: boolean;
+  /** 1-based ordinal of this block within the active item's sources. */
+  activeOrdinal: number | null;
+}
+
+export function computeBlockVisual(
+  blockId: string,
+  reverseIndex: Map<string, CitedRef[]>,
+  mapping: MappingDoc,
+  activeSummaryId: string | null,
+): BlockVisual {
+  const refs = reverseIndex.get(blockId) ?? [];
+  const activeItem = activeSummaryId
+    ? mapping.items.find((i) => i.id === activeSummaryId)
+    : undefined;
+  const active = activeItem?.sources.some((s) => s.block_id === blockId) ?? false;
+  let activeOrdinal: number | null = null;
+  if (active && activeItem) {
+    const j = activeItem.sources.findIndex((s) => s.block_id === blockId);
+    activeOrdinal = j + 1;
+  }
+  // Design §5.1: pinned 色条在 active 时保留（底色被 active 覆盖，但
+  // border-left 不消失），因此 pinned 判定不受 activeSelection 影响。
+  const pinned = refs.some((r) => mapping.items.find((i) => i.id === r.itemId)?.pinned);
+  return { cited: refs, pinned, active, activeOrdinal };
+}
+
+/** cited 角标折叠：>3 个显示前 3 个 + "+N"。 */
+export function collapseBadges(labels: string[]): { visible: string[]; hidden: number } {
+  if (labels.length <= 3) {
+    return { visible: labels, hidden: 0 };
+  }
+  return { visible: labels.slice(0, 3), hidden: labels.length - 3 };
+}
+
+const CLASS_BASE = "lr-block";
+
+export class Highlighter {
+  private reverseIndex = new Map<string, CitedRef[]>();
+  private observer: IntersectionObserver | null = null;
+  private badgeByBlock = new Map<string, HTMLElement>();
+  private selectingFor: string | null = null;
+  private selected: string[] = [];
+  private itemLabels = new Map<string, string>();
+
+  constructor(
+    private container: HTMLElement,
+    private onViewBadge: (itemId: string | null) => void,
+    private onSelect: (blockIds: string[]) => void,
+  ) {}
+
+  /** Full pass after (re)rendering the document HTML. */
+  render(payload: { blocks: BlockInfo[]; mapping: MappingDoc }, activeSummaryId: string | null): void {
+    this.teardown();
+    this.reverseIndex = buildReverseIndex(payload.mapping.items);
+    this.itemLabels.clear();
+    payload.mapping.items.forEach((item, i) => this.itemLabels.set(item.id, `S${i + 1}`));
+
+    for (const block of payload.blocks) {
+      const el = this.container.querySelector<HTMLElement>(`[data-block-id="${block.id}"]`);
+      if (!el) continue;
+      this.applyVisual(el, block.id, payload.mapping, activeSummaryId);
+    }
+  }
+
+  private applyVisual(
+    el: HTMLElement,
+    blockId: string,
+    mapping: MappingDoc,
+    activeSummaryId: string | null,
+  ): void {
+    const visual = computeBlockVisual(blockId, this.reverseIndex, mapping, activeSummaryId);
+    el.classList.add(CLASS_BASE);
+    el.classList.toggle("lr-cited", visual.cited.length > 0);
+    el.classList.toggle("lr-pinned", visual.pinned);
+    el.classList.toggle("lr-active", visual.active);
+    el.classList.toggle("lr-selecting", this.selectingFor !== null);
+    el.classList.toggle("lr-selected", this.selected.includes(blockId));
+    el.removeAttribute("data-active-ordinal");
+    if (visual.active && visual.activeOrdinal != null) {
+      el.setAttribute("data-active-ordinal", String(visual.activeOrdinal));
+    }
+
+    // cited 角标（行尾 / 首个单元格）。active 序号角标由 CSS ::before 渲染。
+    this.removeBadge(blockId);
+    if (visual.cited.length > 0) {
+      const badge = this.makeBadge(visual, mapping);
+      const host = el.tagName === "TR" ? el.querySelector("td,th") ?? el : el;
+      host.appendChild(badge);
+      this.badgeByBlock.set(blockId, badge);
+    }
+  }
+
+  private makeBadge(visual: BlockVisual, mapping: MappingDoc): HTMLElement {
+    const badge = document.createElement("span");
+    badge.className = "lr-cited-badges";
+    const { visible, hidden } = collapseBadges(visual.cited.map((r) => r.label));
+    for (const label of visible) {
+      const chip = document.createElement("span");
+      chip.className = "lr-badge-chip";
+      chip.textContent = label;
+      const ref = visual.cited.find((r) => r.label === label);
+      const item = mapping.items.find((i) => i.id === ref?.itemId);
+      chip.title = item?.summary.slice(0, 80) ?? label;
+      badge.appendChild(chip);
+    }
+    if (hidden > 0) {
+      const more = document.createElement("span");
+      more.className = "lr-badge-more";
+      more.textContent = `+${hidden}`;
+      more.title = visual.cited
+        .slice(3)
+        .map((r) => `${r.label} ${mapping.items.find((i) => i.id === r.itemId)?.summary.slice(0, 60) ?? ""}`)
+        .join("\n");
+      badge.appendChild(more);
+    }
+    badge.addEventListener("click", (e) => e.stopPropagation());
+    return badge;
+  }
+
+  private removeBadge(blockId: string): void {
+    const old = this.badgeByBlock.get(blockId);
+    if (old) {
+      old.remove();
+      this.badgeByBlock.delete(blockId);
+    }
+  }
+
+  /** Re-apply visuals for a new active selection (cheap targeted pass). */
+  setActive(payload: { mapping: MappingDoc; blocks: BlockInfo[] }, activeSummaryId: string | null): void {
+    this.render(payload, activeSummaryId);
+    this.observeActive(payload, activeSummaryId);
+  }
+
+  /** 视口外检测：激活的全部 sources 都不在视口内时回调。 */
+  private observeActive(
+    payload: { mapping: MappingDoc; blocks: BlockInfo[] },
+    activeSummaryId: string | null,
+  ): void {
+    this.observer?.disconnect();
+    this.onViewBadge(null);
+    if (!activeSummaryId) return;
+    const activeItem = payload.mapping.items.find((i) => i.id === activeSummaryId);
+    if (!activeItem) return;
+    const els = activeItem.sources
+      .map((s) => this.container.querySelector<HTMLElement>(`[data-block-id="${s.block_id}"]`))
+      .filter((el): el is HTMLElement => el !== null);
+    if (els.length === 0) {
+      this.onViewBadge(activeSummaryId);
+      return;
+    }
+    let inside = 0;
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        inside = entries.filter((e) => e.isIntersecting).length;
+      },
+      { threshold: 0.01 },
+    );
+    els.forEach((el) => this.observer!.observe(el));
+    // Give the observer a tick, then report.
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        this.onViewBadge(inside === 0 ? activeSummaryId : null);
+      }, 120);
+    });
+  }
+
+  /** Manual re-selection mode (design §4.3 manual_override). */
+  enterSelectMode(itemId: string): void {
+    this.selectingFor = itemId;
+    this.selected = [];
+    this.container.classList.add("lr-select-mode");
+  }
+
+  exitSelectMode(): void {
+    this.selectingFor = null;
+    this.selected = [];
+    this.container.classList.remove("lr-select-mode");
+    this.container
+      .querySelectorAll(".lr-selected")
+      .forEach((el) => el.classList.remove("lr-selected"));
+  }
+
+  get isSelecting(): boolean {
+    return this.selectingFor !== null;
+  }
+
+  get selectingItem(): string | null {
+    return this.selectingFor;
+  }
+
+  get currentSelection(): string[] {
+    return [...this.selected];
+  }
+
+  /** Toggle a block in the selection set; returns the current selection. */
+  toggleSelect(blockId: string): string[] {
+    const idx = this.selected.indexOf(blockId);
+    if (idx >= 0) {
+      this.selected.splice(idx, 1);
+      this.container
+        .querySelectorAll(`[data-block-id="${blockId}"]`)
+        .forEach((el) => el.classList.remove("lr-selected"));
+    } else {
+      this.selected.push(blockId);
+      this.container
+        .querySelectorAll(`[data-block-id="${blockId}"]`)
+        .forEach((el) => el.classList.add("lr-selected"));
+    }
+    this.onSelect([...this.selected]);
+    return [...this.selected];
+  }
+
+  private teardown(): void {
+    this.observer?.disconnect();
+    this.observer = null;
+    this.badgeByBlock.forEach((badge) => badge.remove());
+    this.badgeByBlock.clear();
+  }
+}

@@ -1,0 +1,52 @@
+/* 手动注释块语义样式（design §4.5）：data-note-type 渲染区分，原文件保持纯 Markdown。 */
+
+.lr-doc-content blockquote[data-note-type] {
+  border-radius: 6px;
+  padding: 8px 14px;
+  margin: 10px 0;
+  font-size: 14px;
+}
+
+.lr-doc-content blockquote[data-note-type]::before {
+  font-weight: 600;
+  margin-right: 6px;
+  font-size: 12.5px;
+}
+
+.lr-doc-content blockquote[data-note-type="insight"] {
+  background: #e6f2f1;
+  border-left: 3px solid #4a9d94;
+}
+
+.lr-doc-content blockquote[data-note-type="insight"]::before {
+  content: "洞察";
+  color: #3c857d;
+}
+
+.lr-doc-content blockquote[data-note-type="question"] {
+  background: #faf3dd;
+  border-left: 3px solid #d4b04a;
+}
+
+.lr-doc-content blockquote[data-note-type="question"]::before {
+  content: "待查";
+  color: #a8862a;
+}
+
+.lr-doc-content blockquote[data-note-type="doubt"] {
+  background: #f8e8e4;
+  border-left: 3px solid #c76a56;
+}
+
+.lr-doc-content blockquote[data-note-type="doubt"]::before {
+  content: "存疑";
+  color: #b05240;
+}
+
+/* 普通 > 引用保持默认样式，不与手动注释混淆。 */
+.lr-doc-content blockquote:not([data-note-type]) {
+  border-left: 3px solid var(--lr-border);
+  margin: 10px 0;
+  padding: 2px 14px;
+  color: #6f6a5e;
+}

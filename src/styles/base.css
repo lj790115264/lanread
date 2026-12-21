@@ -1,0 +1,610 @@
+/* Layout shell: toolbar, split panes, editor, summary list. */
+
+:root {
+  --lr-bg: #faf9f7;
+  --lr-panel: #ffffff;
+  --lr-fg: #2b2a28;
+  --lr-muted: #8a8578;
+  --lr-border: #e4e0d8;
+  --lr-accent: #4a7d78;
+  --lr-accent-soft: #e3efee;
+  --lr-warn: #b0854a;
+  --lr-warn-soft: #f7ecd9;
+  --lr-bad: #b05a4a;
+  --lr-bad-soft: #f6e4e0;
+  --lr-must: #b05a4a;
+  --lr-suggest: #4a7d78;
+  --lr-optional: #8a8578;
+  --lr-active: #d9ecff;
+  --lr-active-border: #6aa5e0;
+  --lr-pin: #c9a24a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font-family:
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    system-ui,
+    sans-serif;
+  color: var(--lr-fg);
+  background: var(--lr-bg);
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* Toolbar */
+.lr-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--lr-border);
+  background: var(--lr-panel);
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 5;
+}
+
+.lr-toolbar .lr-title {
+  font-weight: 600;
+  margin-left: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+.lr-toolbar .lr-subtitle {
+  color: var(--lr-muted);
+  font-size: 12px;
+}
+
+.lr-btn {
+  border: 1px solid var(--lr-border);
+  background: var(--lr-panel);
+  color: var(--lr-fg);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lr-btn:hover {
+  border-color: var(--lr-accent);
+  color: var(--lr-accent);
+}
+
+.lr-btn.primary {
+  background: var(--lr-accent);
+  border-color: var(--lr-accent);
+  color: #fff;
+}
+
+.lr-btn.danger {
+  background: var(--lr-bad);
+  border-color: var(--lr-bad);
+  color: #fff;
+}
+
+.lr-btn.on {
+  background: var(--lr-accent-soft);
+  border-color: var(--lr-accent);
+  color: var(--lr-accent);
+}
+
+.lr-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.lr-btn-link {
+  border: none;
+  background: none;
+  color: var(--lr-accent);
+  cursor: pointer;
+  font-size: inherit;
+  text-decoration: underline;
+  padding: 0;
+}
+
+.lr-seg {
+  display: flex;
+  border: 1px solid var(--lr-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.lr-seg .lr-btn {
+  border: none;
+  border-radius: 0;
+}
+
+.lr-seg .lr-btn + .lr-btn {
+  border-left: 1px solid var(--lr-border);
+}
+
+.lr-dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lr-warn);
+  display: inline-block;
+}
+
+.lr-narrow-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px 0;
+  background: var(--lr-panel);
+  border-bottom: 1px solid var(--lr-border);
+}
+
+/* Conflict banner */
+.lr-conflict-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--lr-warn-soft);
+  border-bottom: 1px solid var(--lr-warn);
+  color: var(--lr-fg);
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.lr-banner-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Split panes */
+.lr-split {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  --summary-ratio: 0.38;
+  --summary-min: 260px;
+  --doc-min: 360px;
+}
+
+.lr-pane-summary {
+  width: calc((100% - 5px) * var(--summary-ratio));
+  min-width: var(--summary-min);
+  border-right: 1px solid var(--lr-border);
+  background: var(--lr-panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.lr-pane-doc {
+  flex: 1 1 auto;
+  min-width: var(--doc-min);
+  min-height: 0;
+  position: relative;
+}
+
+.lr-pane-editor {
+  position: absolute;
+  inset: 0;
+  display: none;
+  min-width: var(--doc-min);
+  background: var(--lr-panel);
+}
+
+.lr-split.lr-editing .lr-pane-editor {
+  display: block;
+}
+
+.lr-divider {
+  flex: 0 0 5px;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  z-index: 3;
+}
+
+.lr-divider:hover,
+body.lr-dragging .lr-divider {
+  background: var(--lr-accent-soft);
+}
+
+body.lr-dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* Doc scroller */
+.lr-doc-scroller {
+  height: 100%;
+  overflow-y: auto;
+  padding: 24px clamp(16px, 6vw, 72px);
+}
+
+.lr-doc-content {
+  max-width: 860px;
+  margin: 0 auto;
+  line-height: 1.75;
+  font-size: 15.5px;
+}
+
+.lr-doc-content h1,
+.lr-doc-content h2,
+.lr-doc-content h3 {
+  line-height: 1.3;
+}
+
+.lr-doc-content pre {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f3f1ec;
+  overflow-x: auto;
+}
+
+.lr-doc-content code {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 0.92em;
+}
+
+.lr-doc-content table {
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.lr-doc-content th,
+.lr-doc-content td {
+  border: 1px solid var(--lr-border);
+  padding: 5px 10px;
+}
+
+.lr-empty {
+  padding: 48px 24px;
+  color: var(--lr-muted);
+  text-align: center;
+  font-size: 14px;
+}
+
+/* Summary panel — document mode */
+.lr-summary {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 摘要以可阅读文档渲染（来自 Rust comrak 的 summary_html）。 */
+.lr-summary-doc {
+  padding: 20px 18px 32px;
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.lr-summary-doc h1,
+.lr-summary-doc h2,
+.lr-summary-doc h3 {
+  font-size: 15px;
+  border-bottom: 1px solid var(--lr-border);
+  padding-bottom: 4px;
+  margin: 18px 0 10px;
+}
+
+.lr-summary-doc p {
+  margin: 8px 0;
+}
+
+.lr-summary-doc ul,
+.lr-summary-doc ol {
+  padding-left: 1.4em;
+  margin: 8px 0;
+}
+
+.lr-summary-doc li {
+  margin: 6px 0;
+}
+
+.lr-summary-doc pre {
+  background: #f3f1ec;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  overflow-x: auto;
+}
+
+.lr-summary-doc code {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 0.9em;
+}
+
+/* 含锚点的条目：内联可点 + 轻量控件。 */
+.lr-doc-item {
+  border-radius: 8px;
+  padding: 4px 8px 4px 6px;
+  margin: 2px -8px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.lr-doc-item:hover {
+  background: #f4f2ee;
+}
+
+.lr-doc-item.active {
+  background: var(--lr-accent-soft);
+  outline: 1px solid var(--lr-accent);
+}
+
+.lr-doc-item.pinned {
+  border-left: 3px solid var(--lr-pin);
+  padding-left: 8px;
+}
+
+.lr-doc-item.lr-dim {
+  opacity: 0.35;
+}
+
+.lr-doc-item-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+.lr-summary-doc .lr-status-chip,
+.lr-summary-doc .lr-offscreen-badge {
+  margin-left: 6px;
+  font-size: 10.5px;
+  vertical-align: 1px;
+}
+
+.lr-doc-item-tools {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 8px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  vertical-align: 1px;
+}
+
+.lr-doc-item:hover .lr-doc-item-tools {
+  opacity: 1;
+}
+
+/* 旧卡片模式样式（保留给无 summary_html 的降级场景）。 */
+.lr-summary-filter {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--lr-border);
+  flex: 0 0 auto;
+}
+
+.lr-filter-chip {
+  border: 1px solid var(--lr-border);
+  background: none;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--lr-muted);
+}
+
+.lr-filter-chip.on {
+  background: var(--lr-accent-soft);
+  color: var(--lr-accent);
+  border-color: var(--lr-accent);
+}
+
+.lr-summary-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 8px 10px 24px;
+}
+
+.lr-topic {
+  margin-bottom: 10px;
+}
+
+.lr-topic-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 13.5px;
+  padding: 8px 6px 4px;
+  color: var(--lr-fg);
+}
+
+.lr-prio-tag {
+  font-size: 11px;
+  border-radius: 4px;
+  padding: 1px 6px;
+  flex: 0 0 auto;
+}
+
+.lr-prio-tag.prio-must_read {
+  background: var(--lr-bad-soft);
+  color: var(--lr-must);
+}
+
+.lr-prio-tag.prio-suggested {
+  background: var(--lr-accent-soft);
+  color: var(--lr-suggest);
+}
+
+.lr-prio-tag.prio-optional {
+  background: #eeeee9;
+  color: var(--lr-optional);
+}
+
+.lr-item {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 2px 2px;
+  cursor: pointer;
+}
+
+.lr-item:hover {
+  background: #f4f2ee;
+}
+
+.lr-item.active {
+  border-color: var(--lr-accent);
+  background: var(--lr-accent-soft);
+}
+
+.lr-item.pinned .lr-item-label::before {
+  content: "★ ";
+  color: var(--lr-pin);
+}
+
+.lr-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lr-item-label {
+  color: var(--lr-muted);
+  font-size: 12px;
+}
+
+.lr-pin-btn {
+  margin-left: auto;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--lr-muted);
+}
+
+.lr-pin-btn:hover {
+  color: var(--lr-pin);
+}
+
+.lr-item-body {
+  font-size: 13.5px;
+  line-height: 1.55;
+  margin: 4px 0;
+}
+
+.lr-item-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--lr-muted);
+}
+
+.lr-status-chip {
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+.lr-status-chip.warn {
+  background: var(--lr-warn-soft);
+  color: var(--lr-warn);
+}
+
+.lr-status-chip.bad {
+  background: var(--lr-bad-soft);
+  color: var(--lr-bad);
+}
+
+.lr-status-chip.ok {
+  background: var(--lr-accent-soft);
+  color: var(--lr-accent);
+}
+
+.lr-src-count {
+  font-size: 11px;
+}
+
+.lr-select-btn {
+  margin-left: auto;
+  border: 1px solid var(--lr-border);
+  background: none;
+  border-radius: 4px;
+  font-size: 11px;
+  padding: 1px 6px;
+  cursor: pointer;
+  color: var(--lr-muted);
+}
+
+.lr-select-btn:hover {
+  color: var(--lr-accent);
+  border-color: var(--lr-accent);
+}
+
+.lr-offscreen-badge {
+  background: var(--lr-warn-soft);
+  color: var(--lr-warn);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+/* Editor */
+.lr-editor {
+  height: 100%;
+  overflow: hidden;
+}
+
+.lr-editor .cm-editor {
+  height: 100%;
+}
+
+.lr-editor .cm-scroller {
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.lr-editor-flash {
+  background: var(--lr-active) !important;
+  transition: background 0.4s ease;
+}
+
+/* Narrow mode */
+.lr-split.lr-narrow {
+  flex-direction: column;
+}
+
+.lr-split.lr-narrow .lr-pane-summary,
+.lr-split.lr-narrow .lr-pane-doc {
+  width: 100%;
+  min-width: 0;
+  border-right: none;
+  flex: 1 1 auto;
+}
+
+.lr-split.lr-narrow .lr-divider {
+  display: none;
+}
+
+.lr-split.lr-narrow.lr-editing .lr-pane-editor {
+  position: static;
+  flex: 1 1 auto;
+}
+
+.lr-toolbar.narrow {
+  flex-wrap: wrap;
+}
+
+.lr-toolbar.narrow .lr-subtitle {
+  display: none;
+}
