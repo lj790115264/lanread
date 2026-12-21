@@ -53,6 +53,27 @@ pub fn load(dir: &Path, doc_path: &Path) -> Option<MappingDoc> {
     serde_json::from_str(&text).ok()
 }
 
+/// Load the mapping for a (summary, docs) pair: prefer the summary-keyed
+/// file (multi-source + new single-source saves), fall back to any
+/// doc-keyed legacy file so old mappings keep working.
+pub fn load_multi(
+    dir: &Path,
+    summary_path: Option<&Path>,
+    doc_paths: &[PathBuf],
+) -> Option<MappingDoc> {
+    if let Some(s) = summary_path {
+        if let Some(m) = load(dir, s) {
+            return Some(m);
+        }
+    }
+    for p in doc_paths {
+        if let Some(m) = load(dir, p) {
+            return Some(m);
+        }
+    }
+    None
+}
+
 /// Atomic write: temp file in the same directory, then rename over the
 /// target (tempfile::persist handles Windows replace semantics).
 pub fn save(dir: &Path, doc_path: &Path, mapping: &MappingDoc) -> Result<(), StoreError> {
@@ -90,6 +111,7 @@ mod tests {
     fn sample(doc_path: &str) -> MappingDoc {
         MappingDoc {
             schema_version: 1,
+            doc_paths: vec![],
             doc_path: doc_path.into(),
             summary_path: "x.summary.md".into(),
             doc_hash: "sha256:abc".into(),
@@ -102,6 +124,7 @@ mod tests {
                 priority: Priority::Suggested,
                 summary: "要点".into(),
                 sources: vec![Source {
+                    doc: String::new(),
                     block_id: "b_1".into(),
                     norm_hash: "fnv1a64:00".into(),
                     excerpt: "原文".into(),
@@ -155,6 +178,7 @@ mod tests {
             priority: Priority::Suggested,
             summary: "覆盖要点".into(),
             sources: vec![Source {
+                doc: String::new(),
                 block_id: "b_7".into(),
                 norm_hash: "fnv1a64:77".into(),
                 excerpt: "重选".into(),

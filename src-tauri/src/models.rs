@@ -94,6 +94,10 @@ pub enum SourceStatus {
 /// One anchor from a summary item, resolved (or not) to a source block.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Source {
+    /// Source document key (front matter `sources:` key). Empty = the
+    /// primary/only document (legacy single-source summaries).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub doc: String,
     pub block_id: String,
     pub norm_hash: String,
     pub excerpt: String,
@@ -156,7 +160,11 @@ impl Default for UiState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MappingDoc {
     pub schema_version: u32,
+    /// Primary (first) source document path; legacy single-doc field.
     pub doc_path: String,
+    /// All source document paths, primary first (multi-source summaries).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub doc_paths: Vec<String>,
     pub summary_path: String,
     pub doc_hash: String,
     pub generated_at: String,
@@ -173,6 +181,7 @@ impl MappingDoc {
         MappingDoc {
             schema_version: SCHEMA_VERSION,
             doc_path: doc_path.to_string(),
+            doc_paths: Vec::new(),
             summary_path: summary_path.to_string(),
             doc_hash: doc_hash.to_string(),
             generated_at: generated_at.to_string(),
@@ -187,17 +196,27 @@ impl MappingDoc {
     }
 }
 
-/// Full payload returned when a document is opened / reloaded / changed.
+/// One source document of the session (single-doc sessions have exactly one).
 #[derive(Debug, Clone, Serialize)]
-pub struct DocumentPayload {
-    pub doc_path: String,
-    pub summary_path: Option<String>,
-    /// sha256 of the on-disk content; serves as the editor's conflict base.
+pub struct DocPayload {
+    /// Front matter `sources:` key, or the file stem for auto-paired docs.
+    pub key: String,
+    pub path: String,
     pub doc_hash: String,
     /// Raw source text (passed through to the built-in editor).
     pub content: String,
     pub html: String,
     pub blocks: Vec<BlockInfo>,
+}
+
+/// Full payload returned when a document is opened / reloaded / changed.
+#[derive(Debug, Clone, Serialize)]
+pub struct DocumentPayload {
+    /// All source documents (one element for legacy single-doc summaries).
+    pub docs: Vec<DocPayload>,
+    /// Key of the document the right pane should show first.
+    pub active_doc: String,
+    pub summary_path: Option<String>,
     pub mapping: MappingDoc,
     pub summary_exists: bool,
     /// Summary rendered as a readable document; anchor-bearing blocks carry

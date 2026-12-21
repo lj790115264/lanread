@@ -28,9 +28,10 @@ fn fixture_pair_binds_all_anchors() {
         .expect("open fixture pair");
 
     let payload = session.payload();
+    let primary = &payload.docs[0];
 
     // Long doc parses into plenty of blocks.
-    assert!(payload.blocks.len() > 300, "blocks: {}", payload.blocks.len());
+    assert!(primary.blocks.len() > 300, "blocks: {}", primary.blocks.len());
 
     // All summary items exist with sources; every anchor lands matched.
     assert!(payload.mapping.items.len() >= 16, "items: {}", payload.mapping.items.len());
@@ -42,12 +43,12 @@ fn fixture_pair_binds_all_anchors() {
     }
 
     // Sanitizing & injection hold at scale.
-    assert!(payload.html.contains("data-block-id"));
-    assert!(payload.html.contains("data-note-type=\"doubt\""));
-    assert!(payload.html.contains("data-note-type=\"question\""));
-    assert!(payload.html.contains("data-note-type=\"insight\""));
-    assert!(!payload.html.contains("<script"));
-    assert!(!payload.html.contains("data-sourcepos"));
+    assert!(primary.html.contains("data-block-id"));
+    assert!(primary.html.contains("data-note-type=\"doubt\""));
+    assert!(primary.html.contains("data-note-type=\"question\""));
+    assert!(primary.html.contains("data-note-type=\"insight\""));
+    assert!(!primary.html.contains("<script"));
+    assert!(!primary.html.contains("data-sourcepos"));
 
     // Summary renders as a readable document: entries marked, links intact.
     let summary_html = payload.summary_html.expect("summary html");

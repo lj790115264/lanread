@@ -3,10 +3,12 @@
  * re-render costs explicit and testable without a DOM.
  */
 
-import type { DocumentPayload, Priority, ViewMode } from "../types";
+import type { DocInfo, DocumentPayload, Priority, ViewMode } from "../types";
 
 export interface AppState {
   payload: DocumentPayload | null;
+  /** Key of the source document shown in the right pane. */
+  activeDocKey: string | null;
   viewMode: ViewMode;
   /** Currently active summary item id (drives the `active` highlight). */
   activeSummaryId: string | null;
@@ -17,8 +19,6 @@ export interface AppState {
   docDirty: boolean;
   /** Payload received while dirty, awaiting the user's conflict choice. */
   pendingPayload: DocumentPayload | null;
-  /** Editor reports the on-disk hash it was loaded from. */
-  editorBaseHash: string | null;
   narrow: boolean;
 }
 
@@ -27,13 +27,13 @@ export type Listener = (state: AppState) => void;
 export function initialState(): AppState {
   return {
     payload: null,
+    activeDocKey: null,
     viewMode: "reading",
     activeSummaryId: null,
     selectingFor: null,
     priorityFilter: "all",
     docDirty: false,
     pendingPayload: null,
-    editorBaseHash: null,
     narrow: window.innerWidth < 900,
   };
 }
@@ -44,6 +44,17 @@ export class Store {
 
   get(): AppState {
     return this.state;
+  }
+
+  /** The source document currently shown in the right pane. */
+  activeDoc(): DocInfo | null {
+    const s = this.state;
+    if (!s.payload) return null;
+    return (
+      s.payload.docs.find((d) => d.key === s.activeDocKey) ??
+      s.payload.docs[0] ??
+      null
+    );
   }
 
   subscribe(listener: Listener): () => void {
@@ -71,11 +82,17 @@ export class Store {
       payload.mapping.items.some((i) => i.id === s.activeSummaryId)
         ? s.activeSummaryId
         : null;
+    // Keep the user's focused doc when it still exists; otherwise fall back
+    // to the payload's suggestion (primary).
+    const keepDoc =
+      s.activeDocKey && payload.docs.some((d) => d.key === s.activeDocKey)
+        ? s.activeDocKey
+        : payload.active_doc;
     this.set({
       payload,
+      activeDocKey: keepDoc,
       pendingPayload: null,
       activeSummaryId: stillActive,
-      editorBaseHash: payload.doc_hash,
     });
   }
 }

@@ -6,16 +6,24 @@ use crate::models::{BlockInfo, Item, Priority, Topic};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LineAnchor {
+    /// Source document key (front matter `sources:` key). Empty = the
+    /// primary/only source (legacy `lanread://L12` anchors).
+    pub doc: String,
     pub start: usize,
     pub end: usize,
 }
 
 impl LineAnchor {
     pub fn label(&self) -> String {
-        if self.start == self.end {
+        let range = if self.start == self.end {
             format!("L{}", self.start)
         } else {
             format!("L{}-L{}", self.start, self.end)
+        };
+        if self.doc.is_empty() {
+            range
+        } else {
+            format!("{}/{}", self.doc, range)
         }
     }
 }
@@ -34,20 +42,48 @@ pub struct RawEntry {
 }
 
 #[derive(Debug, Clone)]
+pub struct SourceRef {
+    /// Front matter `sources:` key; empty = legacy single `source:`.
+    pub key: String,
+    /// Path as written (relative to the summary's directory).
+    pub path: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct ParsedSummary {
-    /// `lanread.source` front matter value (may be relative).
-    pub source_hint: Option<String>,
+    /// All declared source documents. Legacy `source:` yields one entry with
+    /// an empty key; no declaration at all yields an empty vec (pairing falls
+    /// back to the sibling-name convention).
+    pub sources: Vec<SourceRef>,
     pub entries: Vec<RawEntry>,
 }
 
-/// Parse one anchor token body after "lanread://" or "#L", e.g.
-/// "L12-L18", "L12", "L12-L18,L40", "12-18". Returns 1-based inclusive
-/// ranges; invalid tokens are skipped.
-pub fn parse_anchor_body(body: &str) -> Vec<LineAnchor> {
+/// Parse anchor tokens from an anchor href body, e.g. "L12-L18",
+/// "r26/L12-L18,L40" (key-qualified, multi-source), "L12". Returns
+/// 1-based inclusive ranges with the source key set per token; invalid
+/// tokens are skipped. Bare "12-18" is accepted for tolerance.
+pub fn parse_anchor_body(body: &str, default_key: &str) -> Vec<LineAnchor> {
     let mut out = Vec::new();
     let cleaned = body.trim_end_matches(|c: char| c == ')' || c == '.' || c == '，' || c == ',');
     for token in cleaned.split([',', '，']) {
         let token = token.trim();
+        if token.is_empty() {
+            continue;
+        }
+        // Key-qualified form: "<key>/L12-L18". The key part may not look like
+        // a line number (must not start with L/l/digit).
+        let (doc, range_part) = match token.split_once('/') {
+            Some((k, rest))
+                if !k.is_empty()
+                    && !k.starts_with('L')
+                    && !k.starts_with('l')
+                    && !k.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) =>
+            {
+                (k.to_string(), rest)
+            }
+            _ => (default_key.to_string(), token),
+        };
+        let token = range_part.trim();
         let token = token.strip_prefix('L').or(token.strip_prefix('l')).unwrap_or(token);
         let (s, e) = match token.split_once(['-', '–', '—', '~']) {
             Some((a, b)) => {
@@ -63,7 +99,11 @@ pub fn parse_anchor_body(body: &str) -> Vec<LineAnchor> {
             },
         };
         if s >= 1 {
-            let anchor = LineAnchor { start: s, end: e };
+            let anchor = LineAnchor {
+                doc,
+                start: s,
+                end: e,
+            };
             if out.last() != Some(&anchor) {
                 out.push(anchor);
             }
@@ -72,10 +112,11 @@ pub fn parse_anchor_body(body: &str) -> Vec<LineAnchor> {
     out
 }
 
-/// Extract all anchors from a line: `[¶](lanread://L12-L18)` forms, comma
-/// lists inside one href, and `#L12-L18` fragments. All index advances are
-/// `find`-based so they always land on char boundaries (CJK-safe).
-pub fn extract_anchors(line: &str) -> Vec<LineAnchor> {
+/// Extract all anchors from a line: `[¶](lanread://r26/L12-L18)` forms,
+/// comma lists inside one href, `#L12-L18` fragments (primary source), and
+/// legacy `lanread://L12-L18`. All index advances are `find`-based so they
+/// always land on char boundaries (CJK-safe).
+pub fn extract_anchors(line: &str, default_key: &str) -> Vec<LineAnchor> {
     let mut out = Vec::new();
     let mut from = 0usize;
     while from < line.len() {
@@ -92,12 +133,12 @@ pub fn extract_anchors(line: &str) -> Vec<LineAnchor> {
             .chars()
             .take_while(|c| !c.is_whitespace() && *c != ')' && *c != ']' && *c != '(')
             .collect();
-        out.extend(parse_anchor_body(&body));
+        out.extend(parse_anchor_body(&body, default_key));
         from = at + marker.len() + body.len();
     }
     // A markdown link like [#L7](#L7) contains the anchor twice (text +
-    // href); sort by document position and drop duplicates.
-    out.sort_by_key(|a| (a.start, a.end));
+    // href); sort by position and drop duplicates.
+    out.sort_by_key(|a| (a.doc.clone(), a.start, a.end));
     out.dedup();
     out
 }
@@ -177,23 +218,49 @@ fn heading_level(line: &str) -> Option<(usize, String)> {
 pub fn parse_summary(content: &str) -> ParsedSummary {
     let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     let lines: Vec<&str> = content.lines().collect();
-    let mut source_hint = None;
+    let mut sources: Vec<SourceRef> = Vec::new();
     let mut entries = Vec::new();
     let mut section = String::from("总结");
     let mut section_seen = false;
 
     let mut i = 0usize;
 
-    // Front matter: `---` … `---`; accept `source:` under any indent (inside
-    // the optional `lanread:` block).
+    // Front matter: `---` … `---`. Accepted declarations:
+    //   source: ./a.md           (legacy single source, key = "")
+    //   sources:                 (multi-source map, keys qualify anchors)
+    //     r26: ./R26-xxx.md
     if lines.first().map(|l| l.trim()) == Some("---") {
         i = 1;
+        let mut in_sources_map = false;
         while i < lines.len() && lines[i].trim() != "---" {
-            let l = lines[i].trim();
+            let raw = lines[i];
+            let l = raw.trim();
+            if l == "sources:" || l == "sources :" {
+                in_sources_map = true;
+                i += 1;
+                continue;
+            }
+            if in_sources_map && (raw.starts_with(' ') || raw.starts_with('\t')) {
+                if let Some((key, value)) = l.split_once(':') {
+                    let v = value.trim().trim_matches(['"', '\'']);
+                    if !key.is_empty() && !v.is_empty() {
+                        sources.push(SourceRef {
+                            key: key.trim().to_string(),
+                            path: v.to_string(),
+                        });
+                    }
+                    i += 1;
+                    continue;
+                }
+            }
+            in_sources_map = false;
             if let Some(value) = l.strip_prefix("source:").or_else(|| l.strip_prefix("source :")) {
                 let v = value.trim().trim_matches(['"', '\'']);
                 if !v.is_empty() {
-                    source_hint = Some(v.to_string());
+                    sources.push(SourceRef {
+                        key: String::new(),
+                        path: v.to_string(),
+                    });
                 }
             }
             i += 1;
@@ -213,7 +280,7 @@ pub fn parse_summary(content: &str) -> ParsedSummary {
             return;
         }
         let joined = paragraph.join(" ");
-        let anchors = extract_anchors(&joined);
+        let anchors = extract_anchors(&joined, "");
         if !anchors.is_empty() {
             let clean = strip_anchor_links(&joined);
             let (priority, rest) = parse_priority(clean.trim());
@@ -287,7 +354,7 @@ pub fn parse_summary(content: &str) -> ParsedSummary {
                 j += 1;
             }
 
-            let anchors = extract_anchors(&text);
+            let anchors = extract_anchors(&text, "");
             if !anchors.is_empty() {
                 let clean = strip_anchor_links(&text);
                 let (priority, rest2) = parse_priority(clean.trim());
@@ -316,16 +383,16 @@ pub fn parse_summary(content: &str) -> ParsedSummary {
         // Keep the implicit default section name.
     }
 
-    ParsedSummary {
-        source_hint,
-        entries,
-    }
+    ParsedSummary { sources, entries }
 }
 
 /// Build topics + items (ids t1.., s1..) from parsed entries, binding each
-/// anchor to the current blocks right away (fresh anchors always start as
-/// `matched`; later edits go through the 4-level matcher).
-pub fn build_structure(parsed: &ParsedSummary, blocks: &[BlockInfo]) -> (Vec<Topic>, Vec<Item>) {
+/// anchor to the current blocks of its source document right away (fresh
+/// anchors start as `matched`; later edits go through the 4-level matcher).
+/// `docs` = (key, blocks) pairs, primary first. Anchors whose key has no
+/// matching doc bind as stale.
+pub fn build_structure(parsed: &ParsedSummary, docs: &[(String, &[BlockInfo])]) -> (Vec<Topic>, Vec<Item>) {
+    let primary_key = docs.first().map(|(k, _)| k.as_str()).unwrap_or("");
     let mut topics: Vec<Topic> = Vec::new();
     let mut items: Vec<Item> = Vec::new();
 
@@ -363,7 +430,15 @@ pub fn build_structure(parsed: &ParsedSummary, blocks: &[BlockInfo]) -> (Vec<Top
         let sources = entry
             .anchors
             .iter()
-            .map(|a| source_from_anchor(blocks, a.start, a.end, &a.label()))
+            .map(|a| {
+                let key = crate::matcher::doc_key_of(&a.doc, primary_key);
+                let blocks = docs
+                    .iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, b)| *b)
+                    .unwrap_or(&[]);
+                source_from_anchor(blocks, key, a.start, a.end, &a.label())
+            })
             .collect();
         items.push(Item {
             id,
@@ -402,13 +477,16 @@ mod tests {
     fn parses_front_matter_and_entries() {
         let content = "---\nlanread:\n  source: ./离散数学-偏序.md\n---\n## 核心结论与前提\n\n- [必读] 偏序集的定义依赖三条公理。\n  [¶](lanread://L12-L18)\n- [必读] Hasse 图简化偏序可视化。\n  [¶](lanread://L40-L47) [¶](lanread://L61)\n\n## 易错点\n\n- [建议] 极大元与最大元的区别。\n  [¶](lanread://L133-L141)\n";
         let parsed = parse_summary(content);
-        assert_eq!(parsed.source_hint.as_deref(), Some("./离散数学-偏序.md"));
+        assert_eq!(parsed.sources.len(), 1);
+        assert_eq!(parsed.sources[0].key, "");
+        assert_eq!(parsed.sources[0].path, "./离散数学-偏序.md");
         assert_eq!(parsed.entries.len(), 3);
         assert_eq!(parsed.entries[0].section, "核心结论与前提");
         assert_eq!(parsed.entries[0].priority, Priority::MustRead);
         assert_eq!(parsed.entries[0].anchors.len(), 1);
         assert_eq!(parsed.entries[0].anchors[0].start, 12);
         assert_eq!(parsed.entries[0].anchors[0].end, 18);
+        assert_eq!(parsed.entries[0].anchors[0].doc, "");
         assert_eq!(parsed.entries[1].anchors.len(), 2);
         assert_eq!(parsed.entries[2].section, "易错点");
 
@@ -421,18 +499,97 @@ mod tests {
     }
 
     #[test]
+    fn parses_multi_sources_and_keyed_anchors() {
+        let content = "---\nlanread:\n  sources:\n    r26: ./R26-a.md\n    r30: ./R30-b.md\n---\n## 总览\n\n- R26 的要点 [¶](lanread://r26/L15) 与 R30 的要点 [¶](lanread://r30/L31-L35)\n";
+        let parsed = parse_summary(content);
+        assert_eq!(parsed.sources.len(), 2);
+        assert_eq!(parsed.sources[0].key, "r26");
+        assert_eq!(parsed.sources[1].path, "./R30-b.md");
+        assert_eq!(parsed.entries.len(), 1);
+        let a = &parsed.entries[0].anchors;
+        assert_eq!(a.len(), 2);
+        assert_eq!((a[0].doc.as_str(), a[0].start, a[0].end), ("r26", 15, 15));
+        assert_eq!((a[1].doc.as_str(), a[1].start, a[1].end), ("r30", 31, 35));
+        assert_eq!(a[1].label(), "r30/L31-L35");
+    }
+
+    #[test]
+    fn keyed_anchors_bind_to_their_doc() {
+        // Two docs, same block id b_1 with DIFFERENT text; the keyed anchor
+        // must bind inside its own document.
+        let content = "## 总览\n\n- 跨文档条目 [¶](lanread://a/L1) [¶](lanread://b/L1)\n";
+        let parsed = parse_summary(content);
+        let blocks_a = [crate::models::BlockInfo {
+            id: "b_1".into(),
+            kind: "paragraph",
+            start_line: 1,
+            end_line: 1,
+            start_byte: 0,
+            end_byte: 0,
+            excerpt: "甲".into(),
+            norm_hash: make_hash("甲文"),
+            norm_text: "甲文".into(),
+        }];
+        let blocks_b = [crate::models::BlockInfo {
+            id: "b_1".into(),
+            kind: "paragraph",
+            start_line: 1,
+            end_line: 1,
+            start_byte: 0,
+            end_byte: 0,
+            excerpt: "乙".into(),
+            norm_hash: make_hash("乙文"),
+            norm_text: "乙文".into(),
+        }];
+        let docs = vec![
+            ("a".to_string(), &blocks_a[..]),
+            ("b".to_string(), &blocks_b[..]),
+        ];
+        let (_, items) = build_structure(&parsed, &docs);
+        let sources = &items[0].sources;
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0].doc, "a");
+        assert_eq!(sources[0].block_id, "b_1");
+        assert_eq!(sources[0].norm_text, "甲文");
+        assert_eq!(sources[1].doc, "b");
+        assert_eq!(sources[1].norm_text, "乙文");
+    }
+
+    #[test]
     fn parses_hash_fragments_and_single_lines() {
         assert_eq!(
-            extract_anchors("见 [#L7](#L7) 说明"),
-            vec![LineAnchor { start: 7, end: 7 }]
+            extract_anchors("见 [#L7](#L7) 说明", ""),
+            vec![LineAnchor {
+                doc: String::new(),
+                start: 7,
+                end: 7
+            }]
         );
         assert_eq!(
-            parse_anchor_body("L12-L18,L40"),
+            parse_anchor_body("L12-L18,L40", ""),
             vec![
-                LineAnchor { start: 12, end: 18 },
-                LineAnchor { start: 40, end: 40 }
+                LineAnchor {
+                    doc: String::new(),
+                    start: 12,
+                    end: 18
+                },
+                LineAnchor {
+                    doc: String::new(),
+                    start: 40,
+                    end: 40
+                }
             ]
         );
+        // Comma list with per-token keys.
+        assert_eq!(
+            parse_anchor_body("r26/L1,r30/L2", "")
+                .iter()
+                .map(|a| (a.doc.as_str(), a.start))
+                .collect::<Vec<_>>(),
+            vec![("r26", 1), ("r30", 2)]
+        );
+        // Keys that look like line numbers stay part of the range ("L1" form).
+        assert_eq!(parse_anchor_body("L1-L2", "").len(), 1);
     }
 
     #[test]

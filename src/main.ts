@@ -23,17 +23,19 @@ function buildRegenHint(payload: DocumentPayload): string {
   );
   if (stale.length === 0) return "";
   const lines: string[] = [
-    "以下总结条目的锚点已失效或漂移，请根据源文档为每个条目重新给出 [¶](lanread://L起始-L结束) 锚点：",
+    "以下总结条目的锚点已失效或漂移，请根据源文档为每个条目重新给出 [¶](lanread://键/L起始-L结束) 锚点：",
     "",
   ];
   stale.forEach((item) => {
     const idx = payload.mapping.items.findIndex((i) => i.id === item.id) + 1;
     lines.push(`- 条目 S${idx}：${item.summary}`);
     for (const src of item.sources) {
-      const block = payload.blocks.find((b) => b.id === src.block_id);
+      const doc = payload.docs.find((d) => d.key === src.doc || (!src.doc && d.key === payload.active_doc));
+      const docName = doc ? doc.key : src.doc || "主文档";
+      const block = doc?.blocks.find((b) => b.id === src.block_id);
       const where = block
-        ? `原锚点 ${src.anchor_lines}，现状 ${src.status}，原文行 ${block.start_line}-${block.end_line}`
-        : `原锚点 ${src.anchor_lines}，现状 ${src.status}，对应块已不存在`;
+        ? `${docName} 原锚点 ${src.anchor_lines}，现状 ${src.status}，原文行 ${block.start_line}-${block.end_line}`
+        : `${docName} 原锚点 ${src.anchor_lines}，现状 ${src.status}，对应块已不存在`;
       lines.push(`  - ${where}`);
     }
   });
@@ -68,7 +70,10 @@ async function main(): Promise<void> {
       if (payload && item) {
         item.pinned = pinned;
         summaryPanel.render(payload, store.get().activeSummaryId);
-        docView.applyActive(payload, store.get().activeSummaryId);
+        const doc = store.activeDoc();
+        if (doc) {
+          docView.applyActive(doc, payload.mapping, store.get().activeSummaryId, doc.key);
+        }
       }
     },
     onStartSelect: (itemId) => enterSelectMode(itemId),
@@ -78,6 +83,7 @@ async function main(): Promise<void> {
   const docView = new DocView(docRoot);
   docView.onBlankClick = () => setActive(null);
   docView.onViewBadge = (itemId) => summaryPanel.showViewportBadge(itemId);
+  docView.onSwitchDoc = (key) => switchDoc(key);
 
   const editor = new SourceEditor(editorRoot, {
     onDirtyChange: (dirty) => {
@@ -133,9 +139,13 @@ async function main(): Promise<void> {
     toolbar.showConflict(false);
     toolbar.setPayload(payload);
     summaryPanel.render(payload, s.activeSummaryId);
-    docView.render(payload, s.activeSummaryId);
+    const doc = store.activeDoc();
+    if (doc) {
+      docView.setDocTabs(payload.docs, doc.key);
+      docView.renderDoc(doc, payload.mapping, s.activeSummaryId, doc.key);
+    }
     if (s.viewMode === "editing") {
-      void editor.show(payload.content);
+      if (doc) void editor.show(doc.content);
     } else {
       editor.hide();
     }
@@ -148,11 +158,35 @@ async function main(): Promise<void> {
     store.set({ activeSummaryId: itemId });
     const payload = store.get().payload;
     if (!payload) return;
-    docView.applyActive(payload, itemId);
+    if (itemId) {
+      // 条目的锚点落在别的文档时，自动切过去（design：点击总结条 → 对照高亮）。
+      const item = payload.mapping.items.find((i) => i.id === itemId);
+      const doc = store.activeDoc();
+      const keys = new Set(item?.sources.filter((s) => s.block_id).map((s) => s.doc || payload.active_doc) ?? []);
+      if (doc && keys.size > 0 && !keys.has(doc.key)) {
+        switchDoc(item!.sources.find((s) => s.block_id)!.doc || payload.active_doc);
+        return; // switchDoc re-renders + applies active
+      }
+    }
+    const doc = store.activeDoc();
+    if (!doc) return;
+    docView.applyActive(doc, payload.mapping, itemId, doc.key);
     summaryPanel.render(payload, itemId);
     void api
       .saveUiState({ ...payload.mapping.ui_state, last_active_summary_id: itemId })
       .catch(() => {});
+  }
+
+  function switchDoc(key: string): void {
+    const payload = store.get().payload;
+    const doc = payload?.docs.find((d) => d.key === key);
+    if (!payload || !doc) return;
+    store.set({ activeDocKey: key });
+    docView.setDocTabs(payload.docs, key);
+    docView.renderDoc(doc, payload.mapping, store.get().activeSummaryId, key);
+    if (store.get().viewMode === "editing") {
+      void editor.show(doc.content);
+    }
   }
 
   function toggleActive(itemId: string): void {
@@ -161,12 +195,23 @@ async function main(): Promise<void> {
       const payload = store.get().payload;
       const item = payload?.mapping.items.find((i) => i.id === itemId);
       const first = item?.sources.find((s) => s.block_id);
-      const block =
-        first && payload ? payload.blocks.find((b) => b.id === first.block_id) : undefined;
-      if (payload && block) {
-        void editor.show(payload.content).then(() => {
+      if (!payload || !first) return;
+      const docKey = first.doc || payload.active_doc;
+      const doc = payload.docs.find((d) => d.key === docKey) ?? payload.docs[0];
+      const block = doc.blocks.find((b) => b.id === first.block_id);
+      if (!block) return;
+      const showAndScroll = (): void => {
+        void editor.show(doc.content).then(() => {
           void editor.scrollToLines(block.start_line, block.end_line);
         });
+      };
+      if (store.get().activeDocKey !== doc.key) {
+        store.set({ activeDocKey: doc.key });
+        docView.setDocTabs(payload.docs, doc.key);
+        docView.renderDoc(doc, payload.mapping, store.get().activeSummaryId, doc.key);
+        showAndScroll();
+      } else {
+        showAndScroll();
       }
       return;
     }
@@ -183,8 +228,10 @@ async function main(): Promise<void> {
   }
 
   async function commitSelection(itemId: string, blockIds: string[]): Promise<void> {
+    const doc = store.activeDoc();
+    if (!doc) return;
     try {
-      const payload = await api.overrideSources(itemId, blockIds);
+      const payload = await api.overrideSources(itemId, doc.key, blockIds);
       docView.exitSelectMode();
       store.set({ selectingFor: null });
       applyPayload(payload, { force: true });
@@ -205,7 +252,8 @@ async function main(): Promise<void> {
     }
     if (mode === "editing") {
       splitRoot.classList.add("lr-editing");
-      void editor.show(payload.content);
+      const doc = store.activeDoc();
+      if (doc) void editor.show(doc.content);
     } else {
       splitRoot.classList.remove("lr-editing");
       editor.hide();
@@ -244,13 +292,13 @@ async function main(): Promise<void> {
 
   async function saveDocument(force: boolean): Promise<void> {
     const s = store.get();
-    if (!s.payload || saving) return;
+    const doc = store.activeDoc();
+    if (!s.payload || !doc || saving) return;
     if (!editor.isReady || (!s.docDirty && !force)) return;
     saving = true;
     toolbar.setSaving(true);
     try {
-      const base = s.editorBaseHash ?? s.payload.doc_hash;
-      const outcome = await api.saveDocument(editor.content(), base, force);
+      const outcome = await api.saveDocument(doc.path, editor.content(), doc.doc_hash, force);
       editor.markClean();
       toolbar.setDirty(false);
       toolbar.showConflict(false);

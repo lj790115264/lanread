@@ -110,11 +110,16 @@ export class Toolbar {
       this.summaryEl.textContent = "";
       return;
     }
-    const name = payload.doc_path.split("\\").join("/").split("/").pop() ?? payload.doc_path;
+    const primary = payload.docs[0];
+    const name = primary
+      ? primary.path.split("\\").join("/").split("/").pop() ?? primary.path
+      : "";
     this.titleEl.textContent = name;
-    this.titleEl.title = payload.doc_path;
+    this.titleEl.title = primary?.path ?? "";
     this.summaryEl.textContent = payload.summary_exists
-      ? "已配对摘要"
+      ? payload.docs.length > 1
+        ? `已配对摘要 · ${payload.docs.length} 篇来源`
+        : "已配对摘要"
       : "未配对摘要";
   }
 

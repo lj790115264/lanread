@@ -15,6 +15,8 @@ export interface BlockInfo {
 }
 
 export interface Source {
+  /** Source document key ("" = the primary/only doc, legacy summaries). */
+  doc: string;
   block_id: string;
   norm_hash: string;
   excerpt: string;
@@ -50,6 +52,8 @@ export interface UiState {
 export interface MappingDoc {
   schema_version: number;
   doc_path: string;
+  /** All source doc paths, primary first (multi-source summaries). */
+  doc_paths: string[];
   summary_path: string;
   doc_hash: string;
   generated_at: string;
@@ -58,16 +62,24 @@ export interface MappingDoc {
   ui_state: UiState;
 }
 
-export interface DocumentPayload {
-  doc_path: string;
-  summary_path: string | null;
+export interface DocInfo {
+  /** Front matter `sources:` key, or the file stem for auto-paired docs. */
+  key: string;
+  path: string;
   doc_hash: string;
   content: string;
   html: string;
   blocks: BlockInfo[];
+}
+
+export interface DocumentPayload {
+  /** All source documents (one element for legacy single-doc summaries). */
+  docs: DocInfo[];
+  /** Key of the document the right pane should show first. */
+  active_doc: string;
+  summary_path: string | null;
   mapping: MappingDoc;
   summary_exists: boolean;
-  /** Summary rendered as a readable document (data-item-id marked). */
   summary_html: string | null;
 }
 

@@ -7,7 +7,7 @@
  * to the DOM.
  */
 
-import type { BlockInfo, Item, MappingDoc, Priority } from "../types";
+import type { Item, MappingDoc, Priority } from "../types";
 
 export interface CitedRef {
   /** Item id, e.g. "s2". */
@@ -19,13 +19,16 @@ export interface CitedRef {
   priority: Priority;
 }
 
-/** block_id → citing refs (item order preserved). */
-export function buildReverseIndex(items: Item[]): Map<string, CitedRef[]> {
+/** block_id → citing refs (item order preserved), scoped to one source
+ * document: sources whose `doc` key is neither the active key nor empty
+ * (legacy primary) live in OTHER documents and don't highlight here. */
+export function buildReverseIndex(items: Item[], docKey: string): Map<string, CitedRef[]> {
   const index = new Map<string, CitedRef[]>();
   items.forEach((item, i) => {
     const label = `S${i + 1}`;
     item.sources.forEach((src, j) => {
       if (!src.block_id) return;
+      if (src.doc !== docKey && src.doc !== "") return;
       const list = index.get(src.block_id) ?? [];
       list.push({ itemId: item.id, label, ordinal: j + 1, priority: item.priority });
       index.set(src.block_id, list);
@@ -89,16 +92,20 @@ export class Highlighter {
   ) {}
 
   /** Full pass after (re)rendering the document HTML. */
-  render(payload: { blocks: BlockInfo[]; mapping: MappingDoc }, activeSummaryId: string | null): void {
+  render(
+    doc: { blocks: { id: string }[]; mapping: MappingDoc },
+    activeSummaryId: string | null,
+    docKey: string,
+  ): void {
     this.teardown();
-    this.reverseIndex = buildReverseIndex(payload.mapping.items);
+    this.reverseIndex = buildReverseIndex(doc.mapping.items, docKey);
     this.itemLabels.clear();
-    payload.mapping.items.forEach((item, i) => this.itemLabels.set(item.id, `S${i + 1}`));
+    doc.mapping.items.forEach((item, i) => this.itemLabels.set(item.id, `S${i + 1}`));
 
-    for (const block of payload.blocks) {
+    for (const block of doc.blocks) {
       const el = this.container.querySelector<HTMLElement>(`[data-block-id="${block.id}"]`);
       if (!el) continue;
-      this.applyVisual(el, block.id, payload.mapping, activeSummaryId);
+      this.applyVisual(el, block.id, doc.mapping, activeSummaryId);
     }
   }
 
@@ -166,22 +173,28 @@ export class Highlighter {
   }
 
   /** Re-apply visuals for a new active selection (cheap targeted pass). */
-  setActive(payload: { mapping: MappingDoc; blocks: BlockInfo[] }, activeSummaryId: string | null): void {
-    this.render(payload, activeSummaryId);
-    this.observeActive(payload, activeSummaryId);
+  setActive(
+    doc: { blocks: { id: string }[]; mapping: MappingDoc },
+    activeSummaryId: string | null,
+    docKey: string,
+  ): void {
+    this.render(doc, activeSummaryId, docKey);
+    this.observeActive(doc, activeSummaryId, docKey);
   }
 
-  /** 视口外检测：激活的全部 sources 都不在视口内时回调。 */
+  /** 视口外检测：激活的 sources 都不在视口内时回调。 */
   private observeActive(
-    payload: { mapping: MappingDoc; blocks: BlockInfo[] },
+    doc: { blocks: { id: string }[]; mapping: MappingDoc },
     activeSummaryId: string | null,
+    docKey: string,
   ): void {
     this.observer?.disconnect();
     this.onViewBadge(null);
     if (!activeSummaryId) return;
-    const activeItem = payload.mapping.items.find((i) => i.id === activeSummaryId);
+    const activeItem = doc.mapping.items.find((i) => i.id === activeSummaryId);
     if (!activeItem) return;
     const els = activeItem.sources
+      .filter((s) => s.doc === docKey || s.doc === "")
       .map((s) => this.container.querySelector<HTMLElement>(`[data-block-id="${s.block_id}"]`))
       .filter((el): el is HTMLElement => el !== null);
     if (els.length === 0) {

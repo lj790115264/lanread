@@ -502,6 +502,16 @@ mod tests {
     }
 
     #[test]
+    fn bold_blockquote_is_a_normal_block_not_a_note() {
+        // `> **加粗**` 是普通引用（R26 类整改文档的常见写法），可锚定。
+        let src = "> **实施修订**：移除告警\n\n正文段落。\n";
+        let doc = parse(src);
+        assert!(!doc.html.contains("data-note-type"), "{}", doc.html);
+        assert!(doc.blocks.iter().any(|b| b.kind == "blockquote" && b.norm_text.contains("实施修订")));
+        assert!(doc.html.contains("<blockquote data-block-id="), "{}", doc.html);
+    }
+
+    #[test]
     fn bom_is_ignored_for_parsing() {
         let src = "\u{feff}# 标题\n\n正文。\n";
         let doc = parse(src);

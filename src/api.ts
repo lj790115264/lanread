@@ -24,18 +24,20 @@ export function pairSummary(summary: string): Promise<DocumentPayload> {
 }
 
 export function saveDocument(
+  path: string,
   content: string,
   baseHash: string,
   force: boolean,
 ): Promise<SaveOutcome> {
-  return invoke("save_document", { content, baseHash, force });
+  return invoke("save_document", { path, content, baseHash, force });
 }
 
 export function overrideSources(
   summaryId: string,
+  doc: string,
   blockIds: string[],
 ): Promise<DocumentPayload> {
-  return invoke("override_sources", { summaryId, blockIds });
+  return invoke("override_sources", { summaryId, doc, blockIds });
 }
 
 export function togglePin(summaryId: string, pinned: boolean): Promise<void> {

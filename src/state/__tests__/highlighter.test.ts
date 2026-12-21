@@ -16,6 +16,7 @@ function item(id: string, topicId: string, priority: Priority, blocks: string[],
     priority,
     summary: `要点 ${id}`,
     sources: blocks.map((b, j) => ({
+      doc: "",
       block_id: b,
       norm_hash: "fnv1a64:00",
       excerpt: "原文",
@@ -30,6 +31,7 @@ function item(id: string, topicId: string, priority: Priority, blocks: string[],
 const mapping: MappingDoc = {
   schema_version: 1,
   doc_path: "doc.md",
+  doc_paths: ["doc.md"],
   summary_path: "doc.summary.md",
   doc_hash: "sha256:x",
   generated_at: "2026-12-21T00:00:00Z",
@@ -53,7 +55,7 @@ const mapping: MappingDoc = {
 
 describe("buildReverseIndex", () => {
   it("maps blocks to citing refs with ordinals", () => {
-    const index = buildReverseIndex(mapping.items);
+    const index = buildReverseIndex(mapping.items, "main");
     expect(index.get("b_2")?.map((r) => r.itemId)).toEqual(["s1"]);
     // b_3 cited by both s1 and s2.
     expect(index.get("b_3")?.map((r) => r.itemId)).toEqual(["s1", "s2"]);
@@ -67,7 +69,7 @@ describe("buildReverseIndex", () => {
 
 describe("computeBlockVisual", () => {
   it("active marks ordinal and keeps cited badges", () => {
-    const visual = computeBlockVisual("b_3", buildReverseIndex(mapping.items), mapping, "s1");
+    const visual = computeBlockVisual("b_3", buildReverseIndex(mapping.items, "main"), mapping, "s1");
     expect(visual.active).toBe(true);
     expect(visual.activeOrdinal).toBe(2);
     expect(visual.cited).toHaveLength(2);
@@ -75,7 +77,7 @@ describe("computeBlockVisual", () => {
   });
 
   it("non-active block stays cited only", () => {
-    const visual = computeBlockVisual("b_2", buildReverseIndex(mapping.items), mapping, null);
+    const visual = computeBlockVisual("b_2", buildReverseIndex(mapping.items, "main"), mapping, null);
     expect(visual.active).toBe(false);
     expect(visual.cited).toHaveLength(1);
     expect(visual.pinned).toBe(true);
@@ -83,7 +85,7 @@ describe("computeBlockVisual", () => {
   });
 
   it("unreferenced block is plain", () => {
-    const visual = computeBlockVisual("b_77", buildReverseIndex(mapping.items), mapping, null);
+    const visual = computeBlockVisual("b_77", buildReverseIndex(mapping.items, "main"), mapping, null);
     expect(visual).toEqual({ cited: [], pinned: false, active: false, activeOrdinal: null });
   });
 });

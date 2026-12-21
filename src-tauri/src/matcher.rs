@@ -27,17 +27,25 @@ pub fn make_excerpt(normalized: &str) -> String {
 
 /// Does this raw line start with a manual-note prefix (`> !` / `> ?` / `> *`,
 /// with or without the space)? Plain `>` quotes are NOT notes (design §3.3).
+/// `> **bold**` is a bold quote, not an insight note.
 pub fn note_prefix_kind(trimmed_line: &str) -> Option<crate::models::NoteType> {
     let t = trimmed_line.trim_start();
     let rest = t.strip_prefix('>')?;
     let rest = rest.trim_start();
-    let first = rest.chars().next()?;
-    match first {
-        '!' => Some(crate::models::NoteType::Doubt),
-        '?' => Some(crate::models::NoteType::Question),
-        '*' => Some(crate::models::NoteType::Insight),
-        _ => None,
-    }
+    let mut chars = rest.chars();
+    let first = chars.next()?;
+    let kind = match first {
+        '!' => crate::models::NoteType::Doubt,
+        '?' => crate::models::NoteType::Question,
+        '*' => {
+            if chars.next() == Some('*') {
+                return None;
+            }
+            crate::models::NoteType::Insight
+        }
+        _ => return None,
+    };
+    Some(kind)
 }
 
 fn fold_punct(c: char) -> char {
@@ -164,21 +172,41 @@ pub fn block_for_lines<'a>(
     best
 }
 
+/// Resolve which doc a source belongs to: explicit key, or the primary doc
+/// for legacy sources with an empty key.
+pub fn doc_key_of<'a>(src_doc: &'a str, primary_key: &'a str) -> &'a str {
+    if src_doc.is_empty() {
+        primary_key
+    } else {
+        src_doc
+    }
+}
+
 /// Re-run the 4-level fallback over every item source against the current
-/// blocks. Mutates sources in place (shifted updates block_id and persists).
+/// blocks of each source document. `docs` = (key, blocks) pairs, primary
+/// first. Mutates sources in place (shifted updates block_id and persists).
 /// Returns true when anything changed.
-pub fn rematch(blocks: &[BlockInfo], items: &mut [Item]) -> bool {
-    let by_id: HashMap<&str, &BlockInfo> = blocks.iter().map(|b| (b.id.as_str(), b)).collect();
-    let mut by_hash: HashMap<&str, &BlockInfo> = HashMap::new();
-    for b in blocks {
-        by_hash.entry(b.norm_hash.as_str()).or_insert(b);
+pub fn rematch(docs: &[(String, &[BlockInfo])], items: &mut [Item]) -> bool {
+    let primary_key = docs.first().map(|(k, _)| k.as_str()).unwrap_or("");
+    // Identity/hash lookups are per-document: block ids and fingerprints may
+    // repeat across documents, but a source never jumps between docs.
+    let mut by_id: HashMap<(&str, &str), &BlockInfo> = HashMap::new();
+    let mut by_hash: HashMap<(&str, &str), &BlockInfo> = HashMap::new();
+    for (key, blocks) in docs {
+        for b in *blocks {
+            by_id.insert((key.as_str(), b.id.as_str()), b);
+            by_hash
+                .entry((key.as_str(), b.norm_hash.as_str()))
+                .or_insert(b);
+        }
     }
 
     let mut changed = false;
     for item in items.iter_mut() {
         for src in &mut item.sources {
-            let (new_status, new_block_id, new_norm_text) = match by_id.get(src.block_id.as_str()) {
-                // Level 1 / 3: the anchored block id still exists.
+            let key = doc_key_of(&src.doc, primary_key);
+            let (new_status, new_block_id, new_norm_text) = match by_id.get(&(key, src.block_id.as_str())) {
+                // Level 1 / 3: the anchored block id still exists in this doc.
                 Some(b) => {
                     if b.norm_hash == src.norm_hash {
                         (SourceStatus::Matched, src.block_id.clone(), src.norm_text.clone())
@@ -190,13 +218,9 @@ pub fn rematch(blocks: &[BlockInfo], items: &mut [Item]) -> bool {
                         (SourceStatus::Stale, src.block_id.clone(), src.norm_text.clone())
                     }
                 }
-                None => match by_hash.get(src.norm_hash.as_str()) {
-                    // Level 2: hash survives elsewhere → block moved.
-                    Some(b) => (
-                        SourceStatus::Shifted,
-                        b.id.clone(),
-                        b.norm_text.clone(),
-                    ),
+                None => match by_hash.get(&(key, src.norm_hash.as_str())) {
+                    // Level 2: hash survives elsewhere in the same doc → moved.
+                    Some(b) => (SourceStatus::Shifted, b.id.clone(), b.norm_text.clone()),
                     // Level 4.
                     None => (SourceStatus::Stale, src.block_id.clone(), src.norm_text.clone()),
                 },
@@ -217,12 +241,14 @@ pub fn rematch(blocks: &[BlockInfo], items: &mut [Item]) -> bool {
 /// or an unresolved (stale) Source if nothing overlaps the line range.
 pub fn source_from_anchor(
     blocks: &[BlockInfo],
+    doc: &str,
     start_line: usize,
     end_line: usize,
     anchor_lines: &str,
 ) -> Source {
     match block_for_lines(blocks, start_line, end_line) {
         Some(b) => Source {
+            doc: doc.to_string(),
             block_id: b.id.clone(),
             norm_hash: b.norm_hash.clone(),
             excerpt: b.excerpt.clone(),
@@ -231,6 +257,7 @@ pub fn source_from_anchor(
             norm_text: b.norm_text.clone(),
         },
         None => Source {
+            doc: doc.to_string(),
             block_id: String::new(),
             norm_hash: String::new(),
             excerpt: String::new(),
@@ -245,6 +272,10 @@ pub fn source_from_anchor(
 mod tests {
     use super::*;
     use crate::models::Priority;
+
+    fn docs_tup(blocks: &[BlockInfo]) -> Vec<(String, &[BlockInfo])> {
+        vec![("main".to_string(), blocks)]
+    }
 
     fn block(id: &str, start: usize, end: usize, text: &str) -> BlockInfo {
         let norm = normalize(text);
@@ -312,6 +343,7 @@ mod tests {
                 priority: Priority::Suggested,
                 summary: "x".into(),
                 sources: vec![Source {
+                    doc: String::new(),
                     block_id: "b_1".into(),
                     norm_hash: blocks[0].norm_hash.clone(),
                     excerpt: String::new(),
@@ -325,17 +357,17 @@ mod tests {
         };
         // Doc unchanged: nothing to update.
         let mut items = make_items();
-        assert!(!rematch(&blocks, &mut items));
+        assert!(!rematch(&docs_tup(&blocks), &mut items));
         // Doc changed: b_1 text drifts slightly (similarity stays high).
         let new_blocks = vec![
             block("b_1", 1, 1, "原始段落内容保持不变的说法"),
             block("b_2", 2, 2, "另一段完全独立的内容"),
         ];
         let mut items = make_items();
-        assert!(rematch(&new_blocks, &mut items));
+        assert!(rematch(&docs_tup(&new_blocks), &mut items));
         assert_eq!(items[0].sources[0].status, SourceStatus::Drifted);
         // Stable after the drift is recorded.
-        assert!(!rematch(&new_blocks, &mut items));
+        assert!(!rematch(&docs_tup(&new_blocks), &mut items));
     }
 
     #[test]
@@ -349,6 +381,7 @@ mod tests {
             priority: Priority::Suggested,
             summary: "x".into(),
             sources: vec![Source {
+                doc: String::new(),
                 block_id: "b_1".into(),
                 norm_hash: blocks[0].norm_hash.clone(),
                 excerpt: String::new(),
@@ -361,14 +394,14 @@ mod tests {
         }];
         // Same text now lives at b_5 (id disappeared).
         let new_blocks = vec![block("b_3", 1, 1, "别的内容"), block("b_5", 5, 5, text)];
-        assert!(rematch(&new_blocks, &mut items));
+        assert!(rematch(&docs_tup(&new_blocks), &mut items));
         assert_eq!(items[0].sources[0].status, SourceStatus::Shifted);
         assert_eq!(items[0].sources[0].block_id, "b_5");
         // Next evaluation with the fixed id: rule 1 applies → matched.
-        assert!(rematch(&new_blocks, &mut items));
+        assert!(rematch(&docs_tup(&new_blocks), &mut items));
         assert_eq!(items[0].sources[0].status, SourceStatus::Matched);
         // No further change.
-        assert!(!rematch(&new_blocks, &mut items));
+        assert!(!rematch(&docs_tup(&new_blocks), &mut items));
     }
 
     #[test]
@@ -382,6 +415,7 @@ mod tests {
             priority: Priority::Suggested,
             summary: "x".into(),
             sources: vec![Source {
+                doc: String::new(),
                 block_id: "b_1".into(),
                 norm_hash: blocks[0].norm_hash.clone(),
                 excerpt: String::new(),
@@ -393,7 +427,7 @@ mod tests {
             manual_override: false,
         }];
         let new_blocks = vec![block("b_1", 1, 1, "重写后的全新内容毫无相似之处")];
-        assert!(rematch(&new_blocks, &mut items));
+        assert!(rematch(&docs_tup(&new_blocks), &mut items));
         assert_eq!(items[0].sources[0].status, SourceStatus::Stale);
     }
 

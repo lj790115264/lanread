@@ -44,13 +44,13 @@ pub struct SaveOutcome {
 // Watcher wiring
 // ---------------------------------------------------------------------------
 
-/// Install a watcher covering the current session's doc + summary dirs.
+/// Install a watcher covering every session doc dir + the summary dir.
 fn install_watcher(app: &AppHandle, state: &AppState) -> Result<(), AppError> {
     let paths: Vec<PathBuf> = {
         let guard = state.session.lock().expect("session lock");
         match guard.as_ref() {
             Some(s) => {
-                let mut v = vec![s.doc_path.clone()];
+                let mut v: Vec<PathBuf> = s.docs.iter().map(|d| d.path.clone()).collect();
                 if let Some(p) = &s.summary_path {
                     v.push(p.clone());
                 }
@@ -64,38 +64,51 @@ fn install_watcher(app: &AppHandle, state: &AppState) -> Result<(), AppError> {
     let session_arc = state.session.clone();
     let store_dir = state.store_dir.clone();
 
-    let handle = session::start_watcher(&paths, move |changed| {        for path in changed {
-            let kind = {
+    let handle = session::start_watcher(&paths, move |changed| {
+        for path in changed {
+            // Which partner changed: a source doc (by key) or the summary?
+            let target = {
                 let guard = session_arc.lock().expect("session lock");
                 match guard.as_ref() {
-                    Some(s) if path == s.doc_path => Some("doc"),
-                    Some(s) if s.summary_path.as_ref() == Some(&path) => Some("summary"),
-                    _ => None,
+                    Some(s) => {
+                        if let Some(doc) = s.doc_by_path(&path) {
+                            Some((doc.key.clone(), false))
+                        } else if s.summary_path.as_ref() == Some(&path) {
+                            Some((String::new(), true))
+                        } else {
+                            None
+                        }
+                    }
+                    None => None,
                 }
             };
-            let Some(kind) = kind else { continue };
+            let Some((_doc_key, is_summary)) = target else { continue };
 
             let result = {
                 let mut guard = session_arc.lock().expect("session lock");
                 let Some(session) = guard.as_mut() else {
                     continue;
                 };
-                let res = match kind {
-                    "doc" => session::recompute_doc(session, &store_dir),
-                    _ => session::recompute_summary(session, &store_dir),
-                };
-                res.map(|opt| opt.map(|payload| (kind.to_string(), payload)))
+                if is_summary {
+                    session::recompute_summary(session, &store_dir)
+                } else {
+                    let path = path.clone();
+                    session::recompute_doc(session, &path, &store_dir)
+                }
+                .map(|opt| opt.map(|payload| (is_summary, payload)))
             };
             match result {
-                Ok(Some((kind, payload))) => {
+                Ok(Some((summary, payload))) => {
+                    let kind = if summary { "summary" } else { "doc" }.to_string();
                     let _ = app.emit("doc://changed", ChangedEvent { kind, payload });
                 }
                 Ok(None) => {}
                 Err(err) => {
+                    let kind = if is_summary { "summary" } else { "doc" }.to_string();
                     let _ = app.emit(
                         "doc://error",
                         ErrorEvent {
-                            kind: kind.to_string(),
+                            kind,
                             message: err.to_string(),
                         },
                     );
@@ -111,35 +124,57 @@ fn install_watcher(app: &AppHandle, state: &AppState) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Recompute a kind from disk under lock and emit the fresh payload.
-fn recompute_and_emit(
+/// Recompute every partner from disk under lock and emit the fresh payload.
+fn recompute_all(
     app: &AppHandle,
     session_arc: &Arc<Mutex<Option<Session>>>,
     store_dir: &Path,
-    kind: &str,
 ) -> Result<Option<DocumentPayload>, AppError> {
-    let mut guard = session_arc.lock().expect("session lock");
-    let Some(session) = guard.as_mut() else {
-        return Ok(None);
+    let (doc_paths, has_summary) = {
+        let guard = session_arc.lock().expect("session lock");
+        match guard.as_ref() {
+            Some(s) => (
+                s.docs.iter().map(|d| d.path.clone()).collect::<Vec<_>>(),
+                s.summary_path.is_some(),
+            ),
+            None => return Ok(None),
+        }
     };
-    let result = match kind {
-        "doc" => session::recompute_doc(session, store_dir),
-        _ => session::recompute_summary(session, store_dir),
-    };
-    match result {
-        Ok(Some(payload)) => {
+
+    let mut last: Option<DocumentPayload> = None;
+    for path in doc_paths {
+        let mut guard = session_arc.lock().expect("session lock");
+        let Some(session) = guard.as_mut() else {
+            return Ok(last);
+        };
+        if let Some(payload) = session::recompute_doc(session, &path, store_dir)? {
             let _ = app.emit(
                 "doc://changed",
                 ChangedEvent {
-                    kind: kind.to_string(),
+                    kind: "doc".into(),
                     payload: payload.clone(),
                 },
             );
-            Ok(Some(payload))
+            last = Some(payload);
         }
-        Ok(None) => Ok(None),
-        Err(e) => Err(e),
     }
+    if has_summary {
+        let mut guard = session_arc.lock().expect("session lock");
+        let Some(session) = guard.as_mut() else {
+            return Ok(last);
+        };
+        if let Some(payload) = session::recompute_summary(session, store_dir)? {
+            let _ = app.emit(
+                "doc://changed",
+                ChangedEvent {
+                    kind: "summary".into(),
+                    payload: payload.clone(),
+                },
+            );
+            last = Some(payload);
+        }
+    }
+    Ok(last)
 }
 
 // ---------------------------------------------------------------------------
@@ -178,12 +213,8 @@ pub fn reload_document(
     state: State<'_, AppState>,
 ) -> Result<Option<DocumentPayload>, CmdError> {
     with_session(&state, |_session| Ok(()))?;
-    // Reload outside the first lock: recompute_and_emit locks per kind.
-    let doc = recompute_and_emit(&app, &state.session.clone(), &state.store_dir, "doc")
-        .map_err(<AppError as Into<CmdError>>::into)?;
-    let sum = recompute_and_emit(&app, &state.session.clone(), &state.store_dir, "summary")
-        .map_err(<AppError as Into<CmdError>>::into)?;
-    Ok(doc.or(sum))
+    recompute_all(&app, &state.session.clone(), &state.store_dir)
+        .map_err(<AppError as Into<CmdError>>::into)
 }
 
 #[tauri::command]
@@ -208,13 +239,20 @@ pub fn pair_summary(
 #[tauri::command]
 pub fn save_document(
     state: State<'_, AppState>,
+    path: String,
     content: String,
     base_hash: String,
     force: bool,
 ) -> Result<SaveOutcome, CmdError> {
     with_session(&state, |session| {
-        let doc_hash =
-            session::write_document(session, &content, &base_hash, force, &state.store_dir)?;
+        let doc_hash = session::write_document(
+            session,
+            Path::new(&path),
+            &content,
+            &base_hash,
+            force,
+            &state.store_dir,
+        )?;
         Ok(SaveOutcome {
             doc_hash,
             payload: session.payload(),
@@ -226,10 +264,11 @@ pub fn save_document(
 pub fn override_sources(
     state: State<'_, AppState>,
     summary_id: String,
+    doc: String,
     block_ids: Vec<String>,
 ) -> Result<DocumentPayload, CmdError> {
     with_session(&state, |session| {
-        session::apply_override(session, &summary_id, &block_ids, &state.store_dir)?;
+        session::apply_override(session, &summary_id, &doc, &block_ids, &state.store_dir)?;
         Ok(session.payload())
     })
 }
@@ -252,7 +291,7 @@ pub fn save_ui_state(state: State<'_, AppState>, ui_state: UiState) -> Result<()
     })
 }
 
-/// Reveal the source file in the OS file manager.
+/// Reveal a source file in the OS file manager.
 #[tauri::command]
 pub fn reveal_in_folder(path: String) -> Result<(), CmdError> {
     let p = PathBuf::from(&path);
