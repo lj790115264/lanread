@@ -447,8 +447,6 @@ pub fn build_structure(parsed: &ParsedSummary, docs: &[(String, &[BlockInfo])]) 
             priority: entry.priority,
             summary: entry.text.clone(),
             sources,
-            pinned: false,
-            manual_override: false,
         });
     }
 

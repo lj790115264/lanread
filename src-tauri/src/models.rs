@@ -113,17 +113,13 @@ pub struct Source {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Item {
     pub id: String,
-    /// Fingerprint of (normalized summary text + anchor lines); carries
-    /// pinned / manual_override across summary re-imports.
+    /// Fingerprint of (topic + normalized summary text); identifies "the
+    /// same summary point" across summary re-imports.
     pub item_key: String,
     pub topic_id: String,
     pub priority: Priority,
     pub summary: String,
     pub sources: Vec<Source>,
-    #[serde(default)]
-    pub pinned: bool,
-    #[serde(default)]
-    pub manual_override: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

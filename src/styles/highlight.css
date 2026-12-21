@@ -1,4 +1,4 @@
-/* 高亮状态机视觉（design §5.1）：base → cited → pinned → active。
+/* 高亮状态机视觉（design §5.1）：base → cited → active。
    表格行（<tr>）的盒模型在 Chromium 中特殊（position:relative 被忽略、
    padding/margin 无效、outline 与折叠边框错位），因此所有盒样式都用
    :not(tr) 限定；表格行的高亮画在单元格上，角标用真实元素插入。 */
@@ -41,17 +41,6 @@
   position: static;
   transform: none;
   margin-left: 8px;
-}
-
-/* pinned：左侧细色条（独立于临时高亮）。 */
-.lr-doc-content .lr-block.lr-pinned:not(tr) {
-  border-left: 3px solid var(--lr-pin);
-  padding-left: 10px;
-}
-
-.lr-doc-content tr.lr-pinned > td:first-child,
-.lr-doc-content tr.lr-pinned > th:first-child {
-  box-shadow: inset 3px 0 0 var(--lr-pin);
 }
 
 /* active：临时高亮（非表格块：底色 + 外框 + 左上角序号）。 */
@@ -102,31 +91,3 @@
 }
 
 /* 多个 active 源段落并列时保持一致的视觉强度。 */
-
-/* 重选模式：可选块高亮提示。 */
-.lr-doc-content.lr-select-mode .lr-block {
-  cursor: pointer;
-}
-
-.lr-doc-content.lr-select-mode .lr-block:hover {
-  background: #f0ede6;
-  border-radius: 6px;
-}
-
-.lr-doc-content.lr-select-mode tr:hover > td {
-  background: #f0ede6;
-}
-
-.lr-doc-content .lr-block.lr-selected {
-  background: #eee7f6;
-  outline: 1.5px dashed #9a7bc8;
-  border-radius: 6px;
-}
-
-.lr-doc-content tr.lr-selected > td {
-  background: #eee7f6;
-}
-
-.lr-doc-content tr.lr-selected > td:first-child {
-  box-shadow: inset 3px 0 0 #9a7bc8;
-}

@@ -5,12 +5,13 @@
  */
 
 import { PRIORITY_LABEL, STATUS_LABEL } from "../types";
+import { renderMermaidIn } from "./mermaid";
 import type { DocumentPayload, Item, Priority, SourceStatus } from "../types";
 
 export interface SummaryPanelCallbacks {
   onItemClick: (itemId: string) => void;
-  onTogglePin: (itemId: string, pinned: boolean) => void;
-  onStartSelect: (itemId: string) => void;
+  /** 点击悬浮窗里的某条来源行 → 右栏跳转定位。 */
+  onJumpToSource: (docKey: string, blockId: string) => void;
 }
 
 const STATUS_CLASS: Record<SourceStatus, string> = {
@@ -37,8 +38,8 @@ export class SummaryPanel {
   private filter: Priority | "all" = "all";
   private payload: DocumentPayload | null = null;
   private activeId: string | null = null;
-  private viewportBadgeFor: string | null = null;
   private cb: SummaryPanelCallbacks;
+  private hoverPop: HTMLElement;
 
   constructor(root: HTMLElement, cb: SummaryPanelCallbacks) {
     this.root = root;
@@ -55,6 +56,18 @@ export class SummaryPanel {
     this.emptyEl.innerHTML =
       '还没有 AI 摘要。用 lanread-summarize skill 生成 <code>&lt;文档名&gt;.summary.md</code>，与原文放在同一目录，打开任一文件即可自动配对。';
     this.root.append(this.filterBar, this.listEl, this.emptyEl);
+    // 悬浮窗挂在 body 上（不受面板 overflow 裁剪），随条目显示。
+    this.hoverPop = document.createElement("div");
+    this.hoverPop.className = "lr-hover-pop";
+    this.hoverPop.style.display = "none";
+    document.body.appendChild(this.hoverPop);
+    // 右键菜单语义：点击弹窗外 / Esc 关闭。
+    document.addEventListener("click", (e) => {
+      if (!this.hoverPop.contains(e.target as Node)) this.hideHover();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") this.hideHover();
+    });
   }
 
   private buildFilterBar(): void {
@@ -79,6 +92,7 @@ export class SummaryPanel {
   }
 
   render(payload: DocumentPayload | null, activeId: string | null): void {
+    this.hideHover();
     this.payload = payload;
     this.activeId = activeId;
     if (!payload || !payload.summary_html) {
@@ -96,6 +110,7 @@ export class SummaryPanel {
     // Document mode: render the summary markdown as-is.
     this.listEl.classList.add("lr-summary-doc");
     this.listEl.innerHTML = payload.summary_html;
+    void renderMermaidIn(this.listEl);
 
     // Wire anchor links: clicking ¶ behaves like clicking its entry.
     this.listEl.querySelectorAll('a[href^="lanread://"], a[href^="#L"]').forEach((a) => {
@@ -116,7 +131,6 @@ export class SummaryPanel {
       if (!el) return;
       el.classList.add("lr-doc-item");
       el.classList.toggle("active", item.id === this.activeId);
-      el.classList.toggle("pinned", item.pinned);
       el.classList.toggle(
         "lr-dim",
         this.filter !== "all" && item.priority !== this.filter,
@@ -143,47 +157,88 @@ export class SummaryPanel {
         chip.title = `${STATUS_LABEL[st]}：${item.sources.filter((s) => s.status === st).length} 个锚点`;
         el.appendChild(chip);
       }
-      const offscreen = document.createElement("span");
-      offscreen.className = "lr-offscreen-badge";
-      offscreen.textContent = "视口外";
-      offscreen.style.display = this.viewportBadgeFor === item.id ? "" : "none";
-      el.appendChild(offscreen);
-
-      const tools = document.createElement("span");
-      tools.className = "lr-doc-item-tools";
-      const pin = document.createElement("button");
-      pin.className = "lr-pin-btn";
-      pin.textContent = item.pinned ? "★" : "☆";
-      pin.title = item.pinned ? "取消重点" : "标记重点";
-      pin.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.cb.onTogglePin(item.id, !item.pinned);
-      });
-      const selectBtn = document.createElement("button");
-      selectBtn.className = "lr-select-btn";
-      selectBtn.textContent = "重选";
-      selectBtn.title = "手动重选该条目对应的原文段落";
-      selectBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.cb.onStartSelect(item.id);
-      });
-      tools.append(pin, selectBtn);
-      el.appendChild(tools);
-
       el.addEventListener("click", () => this.cb.onItemClick(item.id));
+      el.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        this.showContext(item, e);
+      });
     });
   }
 
-  showViewportBadge(itemId: string | null): void {
-    this.viewportBadgeFor = itemId;
-    this.listEl.querySelectorAll(".lr-offscreen-badge").forEach((el) => {
-      (el as HTMLElement).style.display = "none";
-    });
-    if (itemId) {
-      const item = this.listEl.querySelector<HTMLElement>(`[data-item-id="${itemId}"]`);
-      const badge = item?.querySelector<HTMLElement>(".lr-offscreen-badge");
-      if (badge) badge.style.display = "";
+  /** 右键弹窗：展示该条目关联的所有来源（文档 · 行范围 · 原文摘录），
+   * 点击某行 → 右栏跳转定位。 */
+  private showContext(item: Item, e: MouseEvent): void {
+    const payload = this.payload;
+    if (!payload) return;
+    this.hoverPop.innerHTML = "";
+
+    const title = document.createElement("div");
+    title.className = "lr-hover-title";
+    const idx = payload.mapping.items.findIndex((i) => i.id === item.id) + 1;
+    title.textContent = `S${idx} 关联的原文`;
+    this.hoverPop.appendChild(title);
+
+    let anyBound = false;
+    for (const src of item.sources) {
+      const docKey = src.doc || payload.active_doc;
+      const doc = payload.docs.find((d) => d.key === docKey);
+      const block = doc?.blocks.find((b) => b.id === src.block_id);
+      const docName = doc ? doc.key : src.doc || "主文档";
+
+      const row = document.createElement("div");
+      row.className = "lr-hover-row";
+      const line = document.createElement("div");
+      line.className = "lr-hover-line";
+      if (block && doc) {
+        anyBound = true;
+        const range =
+          block.start_line !== block.end_line
+            ? `行 ${block.start_line}-${block.end_line}`
+            : `行 ${block.start_line}`;
+        line.textContent = `${docName} · ${src.anchor_lines}（${range}）`;
+        row.classList.add("clickable");
+        row.title = "点击跳转到原文位置";
+        row.addEventListener("click", () => {
+          this.hideHover();
+          this.cb.onJumpToSource(doc.key, block.id);
+        });
+      } else {
+        line.textContent = `${docName} · ${src.anchor_lines}`;
+        line.classList.add("stale");
+      }
+      const excerpt = document.createElement("div");
+      excerpt.className = "lr-hover-excerpt";
+      excerpt.textContent = block?.excerpt || src.excerpt || "（无摘录）";
+      excerpt.title = excerpt.textContent;
+      row.append(line, excerpt);
+      this.hoverPop.appendChild(row);
     }
+    if (!anyBound) {
+      const hint = document.createElement("div");
+      hint.className = "lr-hover-hint";
+      hint.textContent = "所有锚点均已失效，重新生成摘要可修复";
+      this.hoverPop.appendChild(hint);
+    }
+
+    this.hoverPop.style.display = "";
+    this.placeAt(e.clientX, e.clientY);
+  }
+
+  private hideHover(): void {
+    this.hoverPop.style.display = "none";
+  }
+
+  private placeAt(x: number, y: number): void {
+    const rect = this.hoverPop.getBoundingClientRect();
+    // 标题栏约占 30px：弹窗顶部放在光标上方 30px，让第一行“关联原文”
+    // 恰好落在右键位置，减少移动距离。
+    let left = x + 4;
+    let top = y - 45;
+    if (left + rect.width > window.innerWidth - 8) left = x - rect.width - 8;
+    if (top + rect.height > window.innerHeight - 8) top = window.innerHeight - 8 - rect.height;
+    if (top < 8) top = 8;
+    this.hoverPop.style.left = `${left}px`;
+    this.hoverPop.style.top = `${top}px`;
   }
 
   scrollRatio(): number {

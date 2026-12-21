@@ -45,8 +45,6 @@ function payloadWithItems(ids: string[], docs: DocInfo[]): DocumentPayload {
           priority: "suggested",
           summary: id,
           sources: [],
-          pinned: false,
-          manual_override: false,
         }),
       ),
       ui_state: {

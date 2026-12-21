@@ -8,7 +8,7 @@ import {
 import { worstStatus } from "../../components/SummaryPanel";
 import type { Item, MappingDoc, Priority } from "../../types";
 
-function item(id: string, topicId: string, priority: Priority, blocks: string[], pinned = false, manual = false): Item {
+function item(id: string, topicId: string, priority: Priority, blocks: string[]): Item {
   return {
     id,
     item_key: `key-${id}`,
@@ -23,8 +23,6 @@ function item(id: string, topicId: string, priority: Priority, blocks: string[],
       anchor_lines: `L${j + 1}`,
       status: "matched" as const,
     })),
-    pinned,
-    manual_override: manual,
   };
 }
 
@@ -40,7 +38,7 @@ const mapping: MappingDoc = {
     { id: "t2", title: "易错点", priority: "suggested" },
   ],
   items: [
-    item("s1", "t1", "must_read", ["b_2", "b_3"], true),
+    item("s1", "t1", "must_read", ["b_2", "b_3"]),
     item("s2", "t1", "suggested", ["b_3"]),
     item("s3", "t2", "optional", ["b_9"]),
   ],
@@ -73,20 +71,18 @@ describe("computeBlockVisual", () => {
     expect(visual.active).toBe(true);
     expect(visual.activeOrdinal).toBe(2);
     expect(visual.cited).toHaveLength(2);
-    expect(visual.pinned).toBe(true);
   });
 
   it("non-active block stays cited only", () => {
     const visual = computeBlockVisual("b_2", buildReverseIndex(mapping.items, "main"), mapping, null);
     expect(visual.active).toBe(false);
     expect(visual.cited).toHaveLength(1);
-    expect(visual.pinned).toBe(true);
     expect(visual.activeOrdinal).toBeNull();
   });
 
   it("unreferenced block is plain", () => {
     const visual = computeBlockVisual("b_77", buildReverseIndex(mapping.items, "main"), mapping, null);
-    expect(visual).toEqual({ cited: [], pinned: false, active: false, activeOrdinal: null });
+    expect(visual).toEqual({ cited: [], active: false, activeOrdinal: null });
   });
 });
 

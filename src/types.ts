@@ -31,8 +31,6 @@ export interface Item {
   priority: Priority;
   summary: string;
   sources: Source[];
-  pinned: boolean;
-  manual_override: boolean;
 }
 
 export interface Topic {

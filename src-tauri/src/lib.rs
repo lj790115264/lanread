@@ -34,8 +34,6 @@ pub fn run() {
             commands::open_document,
             commands::reload_document,
             commands::save_document,
-            commands::override_sources,
-            commands::toggle_pin,
             commands::save_ui_state,
             commands::reveal_in_folder,
         ])

@@ -89,20 +89,6 @@ pub fn save(dir: &Path, doc_path: &Path, mapping: &MappingDoc) -> Result<(), Sto
     Ok(())
 }
 
-/// Carry `pinned` / `manual_override` from a previous mapping into freshly
-/// imported items, matched by item_key (normalized text + anchor lines).
-pub fn inherit_state(old: &MappingDoc, items: &mut [crate::models::Item]) {
-    for item in items.iter_mut() {
-        if let Some(prev) = old.items.iter().find(|p| p.item_key == item.item_key) {
-            item.pinned = prev.pinned;
-            if prev.manual_override {
-                item.manual_override = true;
-                item.sources = prev.sources.clone();
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,8 +118,6 @@ mod tests {
                     status: SourceStatus::Matched,
                     norm_text: "原文".into(),
                 }],
-                pinned: true,
-                manual_override: false,
             }],
             ui_state: UiState::default(),
         }
@@ -148,7 +132,6 @@ mod tests {
         let loaded = load(dir.path(), doc).expect("loaded");
         assert_eq!(loaded.items.len(), 1);
         assert_eq!(loaded.items[0].item_key, "key1");
-        assert!(loaded.items[0].pinned);
     }
 
     #[test]
@@ -168,69 +151,14 @@ mod tests {
     }
 
     #[test]
-    fn inherit_keeps_pinned_and_override_sources() {
-        let mut old = sample("doc.md");
-        // A second, manually overridden item.
-        old.items.push(Item {
-            id: "s2".into(),
-            item_key: "key2".into(),
-            topic_id: "t1".into(),
-            priority: Priority::Suggested,
-            summary: "覆盖要点".into(),
-            sources: vec![Source {
-                doc: String::new(),
-                block_id: "b_7".into(),
-                norm_hash: "fnv1a64:77".into(),
-                excerpt: "重选".into(),
-                anchor_lines: "L9".into(),
-                status: SourceStatus::Matched,
-                norm_text: "重选".into(),
-            }],
-            pinned: false,
-            manual_override: true,
-        });
-
-        let mut items = vec![
-            Item {
-                id: "s9".into(), // re-imported ids differ; key matches
-                item_key: "key1".into(),
-                topic_id: "t1".into(),
-                priority: Priority::Suggested,
-                summary: "要点".into(),
-                sources: vec![],
-                pinned: false,
-                manual_override: false,
-            },
-            Item {
-                id: "s10".into(),
-                item_key: "key2".into(),
-                topic_id: "t1".into(),
-                priority: Priority::Suggested,
-                summary: "覆盖要点".into(),
-                sources: vec![],
-                pinned: false,
-                manual_override: false,
-            },
-        ];
-        inherit_state(&old, &mut items);
-        assert!(items[0].pinned);
-        assert!(!items[0].manual_override);
-        assert!(items[0].sources.is_empty()); // fresh anchors survive
-        assert!(items[1].manual_override);
-        assert_eq!(items[1].sources.len(), 1); // override sources carried over
-        assert_eq!(items[1].sources[0].block_id, "b_7");
-    }
-
-    #[test]
     fn atomic_save_overwrites_existing() {
         let dir = tempfile::tempdir().expect("tmp");
         let doc = std::path::Path::new("/tmp/notes/x.md");
-        let mut mapping = sample("/tmp/notes/x.md");
+        let mapping = sample("/tmp/notes/x.md");
         save(dir.path(), doc, &mapping).expect("save1");
-        mapping.items[0].pinned = false;
         save(dir.path(), doc, &mapping).expect("save2");
         let loaded = load(dir.path(), doc).expect("loaded");
-        assert!(!loaded.items[0].pinned);
+        assert_eq!(loaded.items.len(), 1);
         // No temp leftovers.
         let leftovers: Vec<_> = fs::read_dir(dir.path())
             .expect("readdir")

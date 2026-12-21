@@ -1,6 +1,7 @@
 /** 原文渲染面板：多文档页签、注入 HTML、托管高亮状态机、处理块点选。 */
 
 import { Highlighter } from "../state/highlighter";
+import { renderMermaidIn } from "./mermaid";
 import type { DocInfo, MappingDoc } from "../types";
 
 export class DocView {
@@ -28,30 +29,10 @@ export class DocView {
     root.appendChild(this.scroller);
     this.scroller.appendChild(this.container);
 
-    this.highlighter = new Highlighter(
-      this.container,
-      (itemId) => this.onViewBadge?.(itemId),
-      (selection) => this.onSelectionChange?.(selection),
-    );
+    this.highlighter = new Highlighter(this.container);
 
-    // 点击空白处取消 active（design §5.2）。
-    this.scroller.addEventListener("click", (e) => {
-      const target = e.target as HTMLElement;
-      const block = target.closest("[data-block-id]");
-      if (block && this.highlighter.isSelecting) {
-        e.stopPropagation();
-        this.highlighter.toggleSelect((block as HTMLElement).dataset.blockId!);
-        return;
-      }
-      if (!block) {
-        this.onBlankClick?.();
-      }
-    });
   }
 
-  onViewBadge: ((itemId: string | null) => void) | null = null;
-  onBlankClick: (() => void) | null = null;
-  onSelectionChange: ((selection: string[]) => void) | null = null;
   onSwitchDoc: ((key: string) => void) | null = null;
 
   /** 多文档页签（单文档时隐藏）。 */
@@ -82,6 +63,7 @@ export class DocView {
       id: b.id,
     }));
     this.highlighter.render({ blocks: doc.blocks, mapping }, activeSummaryId, docKey);
+    void renderMermaidIn(this.container);
     if (scrollRatio > 0) {
       this.setScrollRatio(scrollRatio);
     }
@@ -109,27 +91,18 @@ export class DocView {
     if (max > 0) this.scroller.scrollTop = ratio * max;
   }
 
-  /** 重选模式。 */
-  enterSelectMode(itemId: string): void {
-    this.highlighter.enterSelectMode(itemId);
-  }
-
-  exitSelectMode(): void {
-    this.highlighter.exitSelectMode();
-  }
-
-  get isSelecting(): boolean {
-    return this.highlighter.isSelecting;
-  }
-
-  /** Blocks currently selected in re-selection mode. */
-  getSelection(): string[] {
-    return this.highlighter.currentSelection;
-  }
-
   /** 滚动容器（供外部挂 scroll 监听）。 */
   get scrollerEl(): HTMLElement {
     return this.scroller;
+  }
+
+  /** 阅读模式：滚动定位到某块并短暂闪烁（悬浮窗跳转）。 */
+  scrollToBlock(blockId: string): void {
+    const el = this.container.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("lr-jump-flash");
+    window.setTimeout(() => el.classList.remove("lr-jump-flash"), 1400);
   }
 
   /** 编辑模式：定位到块对应的源码行。 */

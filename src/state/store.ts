@@ -12,8 +12,6 @@ export interface AppState {
   viewMode: ViewMode;
   /** Currently active summary item id (drives the `active` highlight). */
   activeSummaryId: string | null;
-  /** Manual re-selection mode for the given item id. */
-  selectingFor: string | null;
   priorityFilter: Priority | "all";
   /** Editor has unsaved changes. */
   docDirty: boolean;
@@ -30,7 +28,6 @@ export function initialState(): AppState {
     activeDocKey: null,
     viewMode: "reading",
     activeSummaryId: null,
-    selectingFor: null,
     priorityFilter: "all",
     docDirty: false,
     pendingPayload: null,

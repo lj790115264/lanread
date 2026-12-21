@@ -53,18 +53,7 @@ fn full_pipeline() {
         .flat_map(|i| &i.sources)
         .all(|s| s.status == SourceStatus::Matched));
 
-    // 2. Pin + override survive a doc edit; statuses degrade correctly.
-    session::toggle_pin(&mut session, "s1", true, store.path()).expect("pin");
-    let doc_key = session.docs[0].key.clone();
-    session::apply_override(
-        &mut session,
-        "s2",
-        &doc_key,
-        &["b_4".to_string()],
-        store.path(),
-    )
-    .expect("override");
-
+    // 2. Doc edit: statuses degrade correctly.
     write(
         &doc,
         "# 偏序集\n\n新开头段落。\n\n偏序集的定义依赖三条公理：自反、反对称、传递。\n\nHasse 图通过省略传递边简化偏序的可视化。\n\n```rust\nlet x = 1;\n```\n\n> ! 这个证明存疑\n\n正文收尾。\n",
@@ -74,20 +63,12 @@ fn full_pipeline() {
         .expect("changed");
     let items = &p2.mapping.items;
     // s1 anchored the first paragraph; its id b_2 now holds the new opener,
-    // dissimilar → stale.
+    // dissimilar → stale. s2's id b_3 now wraps the moved公理 paragraph →
+    // dissimilar → stale as well.
     assert_eq!(items[0].sources[0].status, SourceStatus::Stale);
-    assert!(items[0].pinned, "pin survives doc churn");
-    assert!(items[1].manual_override, "override flag survives");
-    let override_status = items[1].sources[0].status;
-    assert!(
-        override_status == SourceStatus::Drifted || override_status == SourceStatus::Stale,
-        "unexpected {:?}",
-        override_status
-    );
+    assert_eq!(items[1].sources[0].status, SourceStatus::Stale);
 
-    // 3. Summary re-import with identical entry text for s1/s2 (only s3's
-    // wording changes): item_key inheritance restores pin + override while
-    // the fresh anchors rebind to the shifted positions.
+    // 3. Summary re-import: fresh anchors rebind to the shifted positions.
     write(
         &sum,
         "---\nlanread:\n  source: ./离散数学.md\n---\n## 核心结论\n\n- [必读] 三条公理构成偏序 [¶](lanread://L5)\n- [建议] Hasse 图的取舍规则 [¶](lanread://L7)\n\n## 存疑\n\n- 证明的中间步骤需要逐条复查 [¶](lanread://L15)\n",
@@ -96,18 +77,13 @@ fn full_pipeline() {
         .expect("reimport")
         .expect("changed");
     assert_eq!(p3.mapping.items.len(), 3);
-    assert!(p3.mapping.items[0].pinned);
     // Fresh s1 anchor re-resolved to the shifted position (L5 → b_3).
     assert_eq!(p3.mapping.items[0].sources[0].block_id, "b_3");
     assert_eq!(p3.mapping.items[0].sources[0].status, SourceStatus::Matched);
-    // manual_override keeps the user-chosen sources.
-    assert!(p3.mapping.items[1].manual_override);
-    assert_eq!(p3.mapping.items[1].sources[0].block_id, "b_4");
 
     // 4. Mappings persist across reopen.
     let reopened = session::open_session(&doc, store.path()).expect("reopen");
     assert_eq!(reopened.mapping.items.len(), 3);
-    assert!(reopened.mapping.items[0].pinned);
     assert!((reopened.mapping.ui_state.split_ratio - 0.38).abs() < 1e-9);
 }
 
@@ -172,21 +148,8 @@ fn aggregate_summary_spans_multiple_docs() {
         ("r30", SourceStatus::Stale)
     );
 
-    // Override in doc r30 keeps the doc key on the source.
-    session::apply_override(
-        &mut session,
-        "s1",
-        "r30",
-        &["b_2".to_string()],
-        store.path(),
-    )
-    .expect("override");
-    let sources = &session.mapping.items[0].sources;
-    assert!(sources.iter().any(|s| s.doc == "r30" && s.block_id == "b_2"));
-
     // Mapping persists keyed by the summary; reopen keeps everything.
     let reopened = session::open_session(&sum, store.path()).expect("reopen");
     assert_eq!(reopened.mapping.items.len(), 2);
     assert_eq!(reopened.mapping.doc_paths.len(), 2);
-    assert!(reopened.mapping.items[0].manual_override);
 }

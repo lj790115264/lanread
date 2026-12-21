@@ -351,8 +351,6 @@ mod tests {
                     status: SourceStatus::Matched,
                     norm_text: blocks[0].norm_text.clone(),
                 }],
-                pinned: false,
-                manual_override: false,
             }]
         };
         // Doc unchanged: nothing to update.
@@ -389,8 +387,6 @@ mod tests {
                 status: SourceStatus::Matched,
                 norm_text: blocks[0].norm_text.clone(),
             }],
-            pinned: false,
-            manual_override: false,
         }];
         // Same text now lives at b_5 (id disappeared).
         let new_blocks = vec![block("b_3", 1, 1, "别的内容"), block("b_5", 5, 5, text)];
@@ -423,8 +419,6 @@ mod tests {
                 status: SourceStatus::Matched,
                 norm_text: blocks[0].norm_text.clone(),
             }],
-            pinned: false,
-            manual_override: false,
         }];
         let new_blocks = vec![block("b_1", 1, 1, "重写后的全新内容毫无相似之处")];
         assert!(rematch(&docs_tup(&new_blocks), &mut items));

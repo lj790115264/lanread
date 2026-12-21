@@ -403,7 +403,7 @@ pub fn open_session(given: &Path, store_dir: &Path) -> Result<Session, AppError>
 }
 
 /// Import a summary text into the session: parse → build (binds anchors per
-/// source doc) → inherit pinned/manual_override → re-match.
+/// source doc) → re-match.
 pub fn import_summary(session: &mut Session, summary_path: &Path, summary_text: &str) {
     let parsed = summary::parse_summary(summary_text);
     let docs_ref: Vec<(String, &[BlockInfo])> = session
@@ -419,8 +419,6 @@ pub fn import_summary(session: &mut Session, summary_path: &Path, summary_text: 
         .enumerate()
         .map(|(i, e)| (e.start_line, e.end_line, format!("s{}", i + 1)))
         .collect();
-
-    store::inherit_state(&session.mapping, &mut items);
 
     let mut mapping = session.mapping.clone();
     mapping.topics = topics;
@@ -496,71 +494,6 @@ pub fn recompute_summary(
     import_summary(session, &summary_path, &text);
     persist(session, store_dir)?;
     Ok(Some(session.payload()))
-}
-
-/// Manual source override: bind the item to explicitly chosen blocks of the
-/// given source document. norm_hash / excerpt are recomputed from the
-/// CURRENT blocks (design §4.3).
-pub fn apply_override(
-    session: &mut Session,
-    summary_id: &str,
-    doc_key: &str,
-    block_ids: &[String],
-    store_dir: &Path,
-) -> Result<(), AppError> {
-    let doc = session
-        .doc_by_key(doc_key)
-        .ok_or_else(|| AppError::NotFound(format!("source doc {}", doc_key)))?;
-    let doc_key = doc.key.clone();
-    let mut sources = Vec::new();
-    for bid in block_ids {
-        if let Some(b) = doc.blocks.iter().find(|b| &b.id == bid) {
-            let anchor = if b.start_line == b.end_line {
-                format!("L{}", b.start_line)
-            } else {
-                format!("L{}-L{}", b.start_line, b.end_line)
-            };
-            sources.push(crate::models::Source {
-                doc: doc_key.clone(),
-                block_id: b.id.clone(),
-                norm_hash: b.norm_hash.clone(),
-                excerpt: b.excerpt.clone(),
-                anchor_lines: anchor,
-                status: crate::models::SourceStatus::Matched,
-                norm_text: b.norm_text.clone(),
-            });
-        }
-    }
-    if sources.is_empty() {
-        return Err(AppError::NotFound("no valid block ids".to_string()));
-    }
-    let item = session
-        .mapping
-        .items
-        .iter_mut()
-        .find(|i| i.id == summary_id)
-        .ok_or_else(|| AppError::NotFound(format!("summary item {}", summary_id)))?;
-    item.sources = sources;
-    item.manual_override = true;
-    persist(session, store_dir)?;
-    Ok(())
-}
-
-pub fn toggle_pin(
-    session: &mut Session,
-    summary_id: &str,
-    pinned: bool,
-    store_dir: &Path,
-) -> Result<(), AppError> {
-    let item = session
-        .mapping
-        .items
-        .iter_mut()
-        .find(|i| i.id == summary_id)
-        .ok_or_else(|| AppError::NotFound(format!("summary item {}", summary_id)))?;
-    item.pinned = pinned;
-    persist(session, store_dir)?;
-    Ok(())
 }
 
 /// Save editor content back to ONE source file with conflict detection.
@@ -736,43 +669,6 @@ mod tests {
         assert_eq!(items[1].sources[0].status, crate::models::SourceStatus::Stale);
         // 丙: its old id b_3 now wraps 乙's moved text — dissimilar → stale.
         assert_eq!(items[2].sources[0].status, crate::models::SourceStatus::Stale);
-    }
-
-    #[test]
-    fn override_protects_and_recomputes_fingerprint() {
-        let (_d, store, doc, sum) = setup("pair3");
-        write(&doc, "第一段。\n\n第二段。\n");
-        write(&sum, "## 主题\n\n- 要点 [¶](lanread://L1)\n");
-        let mut session = open_session(&doc, store.path()).expect("open");
-        let doc_key = session.docs[0].key.clone();
-        apply_override(&mut session, "s1", &doc_key, &["b_2".to_string()], store.path())
-            .expect("override");
-        let item = &session.mapping.items[0];
-        assert!(item.manual_override);
-        assert_eq!(item.sources[0].block_id, "b_2");
-        assert_eq!(item.sources[0].norm_hash, session.docs[0].blocks[1].norm_hash);
-        assert_eq!(item.sources[0].anchor_lines, "L3");
-    }
-
-    #[test]
-    fn summary_reimport_inherits_pin_and_override() {
-        let (_d, store, doc, sum) = setup("pair4");
-        write(&doc, "第一段。\n\n第二段。\n");
-        write(&sum, "## 主题\n\n- 要点一 [¶](lanread://L1)\n- 要点二 [¶](lanread://L3)\n");
-        let mut session = open_session(&doc, store.path()).expect("open");
-        let doc_key = session.docs[0].key.clone();
-        toggle_pin(&mut session, "s1", true, store.path()).expect("pin");
-        apply_override(&mut session, "s2", &doc_key, &["b_2".to_string()], store.path())
-            .expect("override");
-
-        // Same text → same item keys → state carries over.
-        write(&sum, "## 主题\n\n- 要点一 [¶](lanread://L1)\n- 要点二 [¶](lanread://L3)\n- 新增要点 [¶](lanread://L1)\n");
-        recompute_summary(&mut session, store.path()).expect("reimport");
-        assert_eq!(session.mapping.items.len(), 3);
-        assert!(session.mapping.items[0].pinned);
-        assert!(session.mapping.items[1].manual_override);
-        assert_eq!(session.mapping.items[1].sources[0].block_id, "b_2");
-        assert!(!session.mapping.items[2].manual_override);
     }
 
     #[test]

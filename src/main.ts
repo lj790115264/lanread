@@ -37,25 +37,10 @@ async function main(): Promise<void> {
   // --- Components ----------------------------------------------------------
   const summaryPanel = new SummaryPanel(summaryRoot, {
     onItemClick: (itemId) => toggleActive(itemId),
-    onTogglePin: async (itemId, pinned) => {
-      await api.togglePin(itemId, pinned);
-      const payload = store.get().payload;
-      const item = payload?.mapping.items.find((i) => i.id === itemId);
-      if (payload && item) {
-        item.pinned = pinned;
-        summaryPanel.render(payload, store.get().activeSummaryId);
-        const doc = store.activeDoc();
-        if (doc) {
-          docView.applyActive(doc, payload.mapping, store.get().activeSummaryId, doc.key);
-        }
-      }
-    },
-    onStartSelect: (itemId) => enterSelectMode(itemId),
+    onJumpToSource: (docKey, blockId) => jumpToSource(docKey, blockId),
   });
 
   const docView = new DocView(docRoot);
-  docView.onBlankClick = () => setActive(null);
-  docView.onViewBadge = (itemId) => summaryPanel.showViewportBadge(itemId);
   docView.onSwitchDoc = (key) => switchDoc(key);
 
   const editor = new SourceEditor(editorRoot, {
@@ -160,6 +145,43 @@ async function main(): Promise<void> {
     }
   }
 
+  /** 编辑模式：切到目标文档并把源码行滚进编辑器视口。 */
+  function jumpEditorToBlock(docKey: string, blockId: string): void {
+    const payload = store.get().payload;
+    if (!payload) return;
+    const doc = payload.docs.find((d) => d.key === docKey) ?? payload.docs[0];
+    const block = doc.blocks.find((b) => b.id === blockId);
+    if (!block) return;
+    const showAndScroll = (): void => {
+      void editor.show(doc.content).then(() => {
+        void editor.scrollToLines(block.start_line, block.end_line);
+      });
+    };
+    if (store.get().activeDocKey !== doc.key) {
+      store.set({ activeDocKey: doc.key });
+      docView.setDocTabs(payload.docs, doc.key);
+      docView.renderDoc(doc, payload.mapping, store.get().activeSummaryId, doc.key);
+      showAndScroll();
+    } else {
+      showAndScroll();
+    }
+  }
+
+  /** 悬浮窗跳转：阅读模式滚动定位并闪烁；编辑模式定位源码行。 */
+  function jumpToSource(docKey: string, blockId: string): void {
+    if (store.get().viewMode === "editing") {
+      jumpEditorToBlock(docKey, blockId);
+      return;
+    }
+    const payload = store.get().payload;
+    if (!payload) return;
+    const doc = payload.docs.find((d) => d.key === docKey) ?? payload.docs[0];
+    if (store.get().activeDocKey !== doc.key) {
+      switchDoc(doc.key);
+    }
+    docView.scrollToBlock(blockId);
+  }
+
   function toggleActive(itemId: string): void {
     if (store.get().viewMode === "editing") {
       // 编辑态：定位源码行（阅读态仍不做强制滚动）。
@@ -167,50 +189,12 @@ async function main(): Promise<void> {
       const item = payload?.mapping.items.find((i) => i.id === itemId);
       const first = item?.sources.find((s) => s.block_id);
       if (!payload || !first) return;
-      const docKey = first.doc || payload.active_doc;
-      const doc = payload.docs.find((d) => d.key === docKey) ?? payload.docs[0];
-      const block = doc.blocks.find((b) => b.id === first.block_id);
-      if (!block) return;
-      const showAndScroll = (): void => {
-        void editor.show(doc.content).then(() => {
-          void editor.scrollToLines(block.start_line, block.end_line);
-        });
-      };
-      if (store.get().activeDocKey !== doc.key) {
-        store.set({ activeDocKey: doc.key });
-        docView.setDocTabs(payload.docs, doc.key);
-        docView.renderDoc(doc, payload.mapping, store.get().activeSummaryId, doc.key);
-        showAndScroll();
-      } else {
-        showAndScroll();
-      }
+      jumpEditorToBlock(first.doc || payload.active_doc, first.block_id);
       return;
     }
-    setActive(store.get().activeSummaryId === itemId ? null : itemId);
-  }
-
-  function enterSelectMode(itemId: string): void {
-    setActive(null);
-    store.set({ selectingFor: itemId });
-    docView.enterSelectMode(itemId);
-    alert(
-      "重选模式：在右侧原文中点击要绑定的段落（可多选），按 Ctrl+Enter 确认，Esc 取消。",
-    );
-  }
-
-  async function commitSelection(itemId: string, blockIds: string[]): Promise<void> {
-    const doc = store.activeDoc();
-    if (!doc) return;
-    try {
-      const payload = await api.overrideSources(itemId, doc.key, blockIds);
-      docView.exitSelectMode();
-      store.set({ selectingFor: null });
-      applyPayload(payload, { force: true });
-      setActive(itemId);
-    } catch (err) {
-      const e = err as { message?: string };
-      alert(`重选失败：${e?.message ?? String(err)}`);
-    }
+    // 已激活时再次点击保持高亮不变（方便进入右栏选择复制原文）；
+    // 取消高亮用 Esc。
+    setActive(itemId);
   }
 
   function switchMode(mode: ViewMode): void {
@@ -324,17 +308,7 @@ async function main(): Promise<void> {
   // --- Global keys ---------------------------------------------------------
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (docView.isSelecting) {
-        docView.exitSelectMode();
-        store.set({ selectingFor: null });
-        return;
-      }
       if (store.get().activeSummaryId) setActive(null);
-    }
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && docView.isSelecting) {
-      const selected = docView.getSelection();
-      const item = store.get().selectingFor;
-      if (item && selected.length > 0) void commitSelection(item, selected);
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();

@@ -380,11 +380,6 @@ body.lr-dragging {
   outline: 1px solid var(--lr-accent);
 }
 
-.lr-doc-item.pinned {
-  border-left: 3px solid var(--lr-pin);
-  padding-left: 8px;
-}
-
 .lr-doc-item.lr-dim {
   opacity: 0.35;
 }
@@ -397,24 +392,10 @@ body.lr-dragging {
   vertical-align: 1px;
 }
 
-.lr-summary-doc .lr-status-chip,
-.lr-summary-doc .lr-offscreen-badge {
+.lr-summary-doc .lr-status-chip {
   margin-left: 6px;
   font-size: 10.5px;
   vertical-align: 1px;
-}
-
-.lr-doc-item-tools {
-  display: inline-flex;
-  gap: 2px;
-  margin-left: 8px;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-  vertical-align: 1px;
-}
-
-.lr-doc-item:hover .lr-doc-item-tools {
-  opacity: 1;
 }
 
 /* 旧卡片模式样式（保留给无 summary_html 的降级场景）。 */
@@ -501,11 +482,6 @@ body.lr-dragging {
   background: var(--lr-accent-soft);
 }
 
-.lr-item.pinned .lr-item-label::before {
-  content: "★ ";
-  color: var(--lr-pin);
-}
-
 .lr-item-head {
   display: flex;
   align-items: center;
@@ -515,19 +491,6 @@ body.lr-dragging {
 .lr-item-label {
   color: var(--lr-muted);
   font-size: 12px;
-}
-
-.lr-pin-btn {
-  margin-left: auto;
-  border: none;
-  background: none;
-  cursor: pointer;
-  font-size: 14px;
-  color: var(--lr-muted);
-}
-
-.lr-pin-btn:hover {
-  color: var(--lr-pin);
 }
 
 .lr-item-body {
@@ -566,30 +529,6 @@ body.lr-dragging {
 }
 
 .lr-src-count {
-  font-size: 11px;
-}
-
-.lr-select-btn {
-  margin-left: auto;
-  border: 1px solid var(--lr-border);
-  background: none;
-  border-radius: 4px;
-  font-size: 11px;
-  padding: 1px 6px;
-  cursor: pointer;
-  color: var(--lr-muted);
-}
-
-.lr-select-btn:hover {
-  color: var(--lr-accent);
-  border-color: var(--lr-accent);
-}
-
-.lr-offscreen-badge {
-  background: var(--lr-warn-soft);
-  color: var(--lr-warn);
-  border-radius: 4px;
-  padding: 1px 6px;
   font-size: 11px;
 }
 
@@ -642,4 +581,89 @@ body.lr-dragging {
 
 .lr-toolbar.narrow .lr-subtitle {
   display: none;
+}
+
+/* 摘要条目悬浮窗：关联来源列表 */
+.lr-hover-pop {
+  position: fixed;
+  z-index: 60;
+  background: var(--lr-panel);
+  border: 1px solid var(--lr-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  padding: 6px;
+  max-width: 400px;
+  min-width: 240px;
+  font-size: 12.5px;
+}
+
+.lr-hover-title {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--lr-muted);
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--lr-border);
+  margin-bottom: 4px;
+}
+
+.lr-hover-row {
+  padding: 6px 8px;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lr-hover-row.clickable {
+  cursor: pointer;
+}
+
+.lr-hover-row.clickable:hover {
+  background: var(--lr-accent-soft);
+}
+
+.lr-hover-line {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--lr-accent);
+}
+
+.lr-hover-line.stale {
+  color: var(--lr-bad);
+}
+
+.lr-hover-excerpt {
+  color: var(--lr-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lr-hover-hint {
+  padding: 6px 8px;
+  color: var(--lr-muted);
+  font-size: 12px;
+}
+
+/* 悬浮窗跳转后的闪烁 */
+.lr-doc-content .lr-jump-flash {
+  background: var(--lr-active) !important;
+  transition: background 0.6s ease;
+}
+
+.lr-doc-content tr.lr-jump-flash > td {
+  background: var(--lr-active) !important;
+}
+
+/* Mermaid 图表 */
+.lr-mermaid {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0;
+  overflow-x: auto;
+}
+
+.lr-mermaid svg {
+  max-width: 100%;
+  height: auto;
 }

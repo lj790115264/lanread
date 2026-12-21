@@ -1,7 +1,6 @@
 /**
- * Highlight state machine (design §5.1/§5.2): base → cited → pinned →
- * active, with citation badges, ordinal badges, viewport-off hint and the
- * manual re-selection mode.
+ * Highlight state machine (design §5.1): base → cited → active, with
+ * citation badges and ordinal badges.
  *
  * Pure index/badge logic is exported for unit tests; the class only wires it
  * to the DOM.
@@ -39,7 +38,6 @@ export function buildReverseIndex(items: Item[], docKey: string): Map<string, Ci
 
 export interface BlockVisual {
   cited: CitedRef[];
-  pinned: boolean;
   active: boolean;
   /** 1-based ordinal of this block within the active item's sources. */
   activeOrdinal: number | null;
@@ -61,10 +59,7 @@ export function computeBlockVisual(
     const j = activeItem.sources.findIndex((s) => s.block_id === blockId);
     activeOrdinal = j + 1;
   }
-  // Design §5.1: pinned 色条在 active 时保留（底色被 active 覆盖，但
-  // border-left 不消失），因此 pinned 判定不受 activeSelection 影响。
-  const pinned = refs.some((r) => mapping.items.find((i) => i.id === r.itemId)?.pinned);
-  return { cited: refs, pinned, active, activeOrdinal };
+  return { cited: refs, active, activeOrdinal };
 }
 
 /** cited 角标折叠：>3 个显示前 3 个 + "+N"。 */
@@ -79,18 +74,11 @@ const CLASS_BASE = "lr-block";
 
 export class Highlighter {
   private reverseIndex = new Map<string, CitedRef[]>();
-  private observer: IntersectionObserver | null = null;
   private badgeByBlock = new Map<string, HTMLElement>();
   private ordinalBadgeByBlock = new Map<string, HTMLElement>();
-  private selectingFor: string | null = null;
-  private selected: string[] = [];
   private itemLabels = new Map<string, string>();
 
-  constructor(
-    private container: HTMLElement,
-    private onViewBadge: (itemId: string | null) => void,
-    private onSelect: (blockIds: string[]) => void,
-  ) {}
+  constructor(private container: HTMLElement) {}
 
   /** Full pass after (re)rendering the document HTML. */
   render(
@@ -119,10 +107,7 @@ export class Highlighter {
     const visual = computeBlockVisual(blockId, this.reverseIndex, mapping, activeSummaryId);
     el.classList.add(CLASS_BASE);
     el.classList.toggle("lr-cited", visual.cited.length > 0);
-    el.classList.toggle("lr-pinned", visual.pinned);
     el.classList.toggle("lr-active", visual.active);
-    el.classList.toggle("lr-selecting", this.selectingFor !== null);
-    el.classList.toggle("lr-selected", this.selected.includes(blockId));
     el.removeAttribute("data-active-ordinal");
     if (visual.active && visual.activeOrdinal != null) {
       el.setAttribute("data-active-ordinal", String(visual.activeOrdinal));
@@ -206,93 +191,9 @@ export class Highlighter {
     docKey: string,
   ): void {
     this.render(doc, activeSummaryId, docKey);
-    this.observeActive(doc, activeSummaryId, docKey);
-  }
-
-  /** 视口外检测：激活的 sources 都不在视口内时回调。 */
-  private observeActive(
-    doc: { blocks: { id: string }[]; mapping: MappingDoc },
-    activeSummaryId: string | null,
-    docKey: string,
-  ): void {
-    this.observer?.disconnect();
-    this.onViewBadge(null);
-    if (!activeSummaryId) return;
-    const activeItem = doc.mapping.items.find((i) => i.id === activeSummaryId);
-    if (!activeItem) return;
-    const els = activeItem.sources
-      .filter((s) => s.doc === docKey || s.doc === "")
-      .map((s) => this.container.querySelector<HTMLElement>(`[data-block-id="${s.block_id}"]`))
-      .filter((el): el is HTMLElement => el !== null);
-    if (els.length === 0) {
-      this.onViewBadge(activeSummaryId);
-      return;
-    }
-    let inside = 0;
-    this.observer = new IntersectionObserver(
-      (entries) => {
-        inside = entries.filter((e) => e.isIntersecting).length;
-      },
-      { threshold: 0.01 },
-    );
-    els.forEach((el) => this.observer!.observe(el));
-    // Give the observer a tick, then report.
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        this.onViewBadge(inside === 0 ? activeSummaryId : null);
-      }, 120);
-    });
-  }
-
-  /** Manual re-selection mode (design §4.3 manual_override). */
-  enterSelectMode(itemId: string): void {
-    this.selectingFor = itemId;
-    this.selected = [];
-    this.container.classList.add("lr-select-mode");
-  }
-
-  exitSelectMode(): void {
-    this.selectingFor = null;
-    this.selected = [];
-    this.container.classList.remove("lr-select-mode");
-    this.container
-      .querySelectorAll(".lr-selected")
-      .forEach((el) => el.classList.remove("lr-selected"));
-  }
-
-  get isSelecting(): boolean {
-    return this.selectingFor !== null;
-  }
-
-  get selectingItem(): string | null {
-    return this.selectingFor;
-  }
-
-  get currentSelection(): string[] {
-    return [...this.selected];
-  }
-
-  /** Toggle a block in the selection set; returns the current selection. */
-  toggleSelect(blockId: string): string[] {
-    const idx = this.selected.indexOf(blockId);
-    if (idx >= 0) {
-      this.selected.splice(idx, 1);
-      this.container
-        .querySelectorAll(`[data-block-id="${blockId}"]`)
-        .forEach((el) => el.classList.remove("lr-selected"));
-    } else {
-      this.selected.push(blockId);
-      this.container
-        .querySelectorAll(`[data-block-id="${blockId}"]`)
-        .forEach((el) => el.classList.add("lr-selected"));
-    }
-    this.onSelect([...this.selected]);
-    return [...this.selected];
   }
 
   private teardown(): void {
-    this.observer?.disconnect();
-    this.observer = null;
     this.badgeByBlock.forEach((badge) => badge.remove());
     this.badgeByBlock.clear();
     this.ordinalBadgeByBlock.forEach((badge) => badge.remove());

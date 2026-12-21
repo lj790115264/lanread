@@ -242,30 +242,6 @@ pub fn save_document(
 }
 
 #[tauri::command]
-pub fn override_sources(
-    state: State<'_, AppState>,
-    summary_id: String,
-    doc: String,
-    block_ids: Vec<String>,
-) -> Result<DocumentPayload, CmdError> {
-    with_session(&state, |session| {
-        session::apply_override(session, &summary_id, &doc, &block_ids, &state.store_dir)?;
-        Ok(session.payload())
-    })
-}
-
-#[tauri::command]
-pub fn toggle_pin(
-    state: State<'_, AppState>,
-    summary_id: String,
-    pinned: bool,
-) -> Result<(), CmdError> {
-    with_session(&state, |session| {
-        session::toggle_pin(session, &summary_id, pinned, &state.store_dir)
-    })
-}
-
-#[tauri::command]
 pub fn save_ui_state(state: State<'_, AppState>, ui_state: UiState) -> Result<(), CmdError> {
     with_session(&state, |session| {
         session::save_ui_state(session, ui_state, &state.store_dir)
