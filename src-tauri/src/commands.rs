@@ -218,25 +218,6 @@ pub fn reload_document(
 }
 
 #[tauri::command]
-pub fn pair_summary(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    summary: String,
-) -> Result<DocumentPayload, CmdError> {
-    with_session(&state, |session| {
-        let summary_path = PathBuf::from(&summary);
-        let (text, _hash) = session::read_text(&summary_path)?;
-        session::import_summary(session, &summary_path, &text);
-        session::persist(session, &state.store_dir)?;
-        Ok(())
-    })?;
-    // Cover the summary's directory in the watcher too.
-    install_watcher(&app, &state).map_err(<AppError as Into<CmdError>>::into)?;
-    let payload = with_session(&state, |session| Ok(session.payload()))?;
-    Ok(payload)
-}
-
-#[tauri::command]
 pub fn save_document(
     state: State<'_, AppState>,
     path: String,

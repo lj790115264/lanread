@@ -4,13 +4,11 @@ import type { DocumentPayload, ViewMode } from "../types";
 
 export interface ToolbarCallbacks {
   onOpen: () => void;
-  onPairSummary: () => void;
   onToggleMode: (mode: ViewMode) => void;
   onSave: () => void;
   onConflictReload: () => void;
   onConflictOverwrite: () => void;
   onDismissConflict: () => void;
-  onCopyRegenHint: () => void;
   onNarrowTab?: (tab: "summary" | "doc") => void;
 }
 
@@ -42,8 +40,6 @@ export class Toolbar {
     this.dirtyEl.className = "lr-dirty-dot";
     this.dirtyEl.title = "有未保存的修改";
     this.dirtyEl.style.display = "none";
-    const pairBtn = this.btn("配对摘要", () => this.cb.onPairSummary(), "选择对应的 summary.md");
-    const regenBtn = this.btn("复制重算提示", () => this.cb.onCopyRegenHint(), "复制失效条目的上下文，交给 AI 重新生成摘要");
 
     this.titleEl = document.createElement("span");
     this.titleEl.className = "lr-title";
@@ -61,8 +57,6 @@ export class Toolbar {
       seg,
       this.dirtyEl,
       this.saveBtn,
-      pairBtn,
-      regenBtn,
     );
 
     // 窄屏 Segmented Control（阅读 / 编辑之外的第三态：总结）。

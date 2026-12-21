@@ -19,10 +19,6 @@ export function reloadDocument(): Promise<DocumentPayload | null> {
   return invoke("reload_document");
 }
 
-export function pairSummary(summary: string): Promise<DocumentPayload> {
-  return invoke("pair_summary", { summary });
-}
-
 export function saveDocument(
   path: string,
   content: string,

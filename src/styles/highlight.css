@@ -1,7 +1,10 @@
-/* 高亮状态机视觉（design §5.1）：base → cited → pinned → active。 */
+/* 高亮状态机视觉（design §5.1）：base → cited → pinned → active。
+   表格行（<tr>）的盒模型在 Chromium 中特殊（position:relative 被忽略、
+   padding/margin 无效、outline 与折叠边框错位），因此所有盒样式都用
+   :not(tr) 限定；表格行的高亮画在单元格上，角标用真实元素插入。 */
 
 /* cited：被引用的块 + 行尾角标。 */
-.lr-doc-content .lr-block.lr-cited {
+.lr-doc-content .lr-block.lr-cited:not(tr) {
   position: relative;
 }
 
@@ -33,7 +36,7 @@
   background: #e3e8d6;
 }
 
-/* 表格行：角标放进首个单元格，避免溢出。 */
+/* 表格行：cited 角标在最后一个单元格内随文排布，不绝对定位。 */
 .lr-doc-content tr[data-block-id] .lr-cited-badges {
   position: static;
   transform: none;
@@ -41,13 +44,18 @@
 }
 
 /* pinned：左侧细色条（独立于临时高亮）。 */
-.lr-doc-content .lr-block.lr-pinned {
+.lr-doc-content .lr-block.lr-pinned:not(tr) {
   border-left: 3px solid var(--lr-pin);
   padding-left: 10px;
 }
 
-/* active：临时高亮 + 左上角序号角标（与 cited 的行尾位置分离）。 */
-.lr-doc-content .lr-block.lr-active {
+.lr-doc-content tr.lr-pinned > td:first-child,
+.lr-doc-content tr.lr-pinned > th:first-child {
+  box-shadow: inset 3px 0 0 var(--lr-pin);
+}
+
+/* active：临时高亮（非表格块：底色 + 外框 + 左上角序号）。 */
+.lr-doc-content .lr-block.lr-active:not(tr) {
   background: var(--lr-active);
   outline: 1.5px solid var(--lr-active-border);
   border-radius: 6px;
@@ -55,7 +63,7 @@
   margin: 4px -4px;
 }
 
-.lr-doc-content .lr-block.lr-active::before {
+.lr-doc-content .lr-block.lr-active:not(tr)::before {
   content: attr(data-active-ordinal);
   position: absolute;
   left: -6px;
@@ -67,6 +75,30 @@
   border-radius: 999px;
   padding: 3px 6px;
   z-index: 3;
+}
+
+/* active：表格行 — 高亮画在单元格上，避免 tr 盒模型差异导致错位。 */
+.lr-doc-content tr.lr-active > td,
+.lr-doc-content tr.lr-active > th {
+  background: var(--lr-active);
+}
+
+.lr-doc-content tr.lr-active > td:first-child,
+.lr-doc-content tr.lr-active > th:first-child {
+  box-shadow: inset 3px 0 0 var(--lr-active-border);
+}
+
+/* 表格行的序号角标（真实元素，插在首个单元格开头）。 */
+.lr-ordinal-badge {
+  display: inline-block;
+  background: var(--lr-active-border);
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 1;
+  border-radius: 999px;
+  padding: 2px 6px;
+  margin-right: 6px;
+  vertical-align: 1px;
 }
 
 /* 多个 active 源段落并列时保持一致的视觉强度。 */
@@ -81,8 +113,20 @@
   border-radius: 6px;
 }
 
+.lr-doc-content.lr-select-mode tr:hover > td {
+  background: #f0ede6;
+}
+
 .lr-doc-content .lr-block.lr-selected {
   background: #eee7f6;
   outline: 1.5px dashed #9a7bc8;
   border-radius: 6px;
+}
+
+.lr-doc-content tr.lr-selected > td {
+  background: #eee7f6;
+}
+
+.lr-doc-content tr.lr-selected > td:first-child {
+  box-shadow: inset 3px 0 0 #9a7bc8;
 }

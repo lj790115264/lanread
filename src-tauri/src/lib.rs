@@ -33,7 +33,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::open_document,
             commands::reload_document,
-            commands::pair_summary,
             commands::save_document,
             commands::override_sources,
             commands::toggle_pin,

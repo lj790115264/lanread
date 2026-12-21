@@ -81,6 +81,7 @@ export class Highlighter {
   private reverseIndex = new Map<string, CitedRef[]>();
   private observer: IntersectionObserver | null = null;
   private badgeByBlock = new Map<string, HTMLElement>();
+  private ordinalBadgeByBlock = new Map<string, HTMLElement>();
   private selectingFor: string | null = null;
   private selected: string[] = [];
   private itemLabels = new Map<string, string>();
@@ -127,11 +128,29 @@ export class Highlighter {
       el.setAttribute("data-active-ordinal", String(visual.activeOrdinal));
     }
 
-    // cited 角标（行尾 / 首个单元格）。active 序号角标由 CSS ::before 渲染。
+    // 表格行的序号角标用真实元素插入首个单元格：<tr> 的 position:relative
+    // 在 Chromium 中被忽略，::before 绝对定位会漂移导致错位。
+    this.removeOrdinalBadge(blockId);
+    if (visual.active && visual.activeOrdinal != null && el.tagName === "TR") {
+      const firstCell = el.querySelector("td,th");
+      if (firstCell) {
+        const badge = document.createElement("span");
+        badge.className = "lr-ordinal-badge";
+        badge.textContent = String(visual.activeOrdinal);
+        firstCell.prepend(badge);
+        this.ordinalBadgeByBlock.set(blockId, badge);
+      }
+    }
+
+    // cited 角标放行尾：普通块在元素末尾，表格行放最后一个单元格。
     this.removeBadge(blockId);
     if (visual.cited.length > 0) {
       const badge = this.makeBadge(visual, mapping);
-      const host = el.tagName === "TR" ? el.querySelector("td,th") ?? el : el;
+      let host: Element = el;
+      if (el.tagName === "TR") {
+        const cells = el.querySelectorAll("td,th");
+        if (cells.length) host = cells[cells.length - 1];
+      }
       host.appendChild(badge);
       this.badgeByBlock.set(blockId, badge);
     }
@@ -169,6 +188,14 @@ export class Highlighter {
     if (old) {
       old.remove();
       this.badgeByBlock.delete(blockId);
+    }
+  }
+
+  private removeOrdinalBadge(blockId: string): void {
+    const old = this.ordinalBadgeByBlock.get(blockId);
+    if (old) {
+      old.remove();
+      this.ordinalBadgeByBlock.delete(blockId);
     }
   }
 
@@ -268,5 +295,7 @@ export class Highlighter {
     this.observer = null;
     this.badgeByBlock.forEach((badge) => badge.remove());
     this.badgeByBlock.clear();
+    this.ordinalBadgeByBlock.forEach((badge) => badge.remove());
+    this.ordinalBadgeByBlock.clear();
   }
 }

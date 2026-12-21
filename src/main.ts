@@ -17,32 +17,6 @@ import type { DocumentPayload, ViewMode } from "./types";
 
 type NarrowTab = "summary" | "doc";
 
-function buildRegenHint(payload: DocumentPayload): string {
-  const stale = payload.mapping.items.filter((i) =>
-    i.sources.some((s) => s.status === "stale" || s.status === "drifted"),
-  );
-  if (stale.length === 0) return "";
-  const lines: string[] = [
-    "以下总结条目的锚点已失效或漂移，请根据源文档为每个条目重新给出 [¶](lanread://键/L起始-L结束) 锚点：",
-    "",
-  ];
-  stale.forEach((item) => {
-    const idx = payload.mapping.items.findIndex((i) => i.id === item.id) + 1;
-    lines.push(`- 条目 S${idx}：${item.summary}`);
-    for (const src of item.sources) {
-      const doc = payload.docs.find((d) => d.key === src.doc || (!src.doc && d.key === payload.active_doc));
-      const docName = doc ? doc.key : src.doc || "主文档";
-      const block = doc?.blocks.find((b) => b.id === src.block_id);
-      const where = block
-        ? `${docName} 原锚点 ${src.anchor_lines}，现状 ${src.status}，原文行 ${block.start_line}-${block.end_line}`
-        : `${docName} 原锚点 ${src.anchor_lines}，现状 ${src.status}，对应块已不存在`;
-      lines.push(`  - ${where}`);
-    }
-  });
-  lines.push("");
-  return lines.join("\n");
-}
-
 async function main(): Promise<void> {
   const store = new Store();
   const appRoot = document.getElementById("app")!;
@@ -77,7 +51,6 @@ async function main(): Promise<void> {
       }
     },
     onStartSelect: (itemId) => enterSelectMode(itemId),
-    onPairSummary: () => void pickAndPairSummary(),
   });
 
   const docView = new DocView(docRoot);
@@ -95,13 +68,11 @@ async function main(): Promise<void> {
 
   const toolbar = new Toolbar(toolbarRoot, {
     onOpen: () => void pickAndOpen(),
-    onPairSummary: () => void pickAndPairSummary(),
     onToggleMode: (mode) => switchMode(mode),
     onSave: () => void saveDocument(false),
     onConflictReload: () => resolveConflict(),
     onConflictOverwrite: () => void saveDocument(true),
     onDismissConflict: () => toolbar.showConflict(false),
-    onCopyRegenHint: () => void copyRegenHint(),
   });
   toolbar.setMode("reading");
   toolbar.onNarrowTab = (tab) => {
@@ -329,22 +300,6 @@ async function main(): Promise<void> {
     toolbar.showConflict(false);
   }
 
-  async function copyRegenHint(): Promise<void> {
-    const payload = store.get().payload;
-    if (!payload) return;
-    const hint = buildRegenHint(payload);
-    if (!hint) {
-      alert("当前没有失效或漂移的条目。");
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(hint);
-      alert("重算提示已复制。交给 AI 重新生成摘要并保存后，Lanread 会自动重新导入。");
-    } catch {
-      alert("复制失败，请手动复制。");
-    }
-  }
-
   async function pickAndOpen(): Promise<void> {
     const path = await openFileDialog({
       multiple: false,
@@ -363,21 +318,6 @@ async function main(): Promise<void> {
     } catch (err) {
       const e = err as { message?: string };
       alert(`打开失败：${e?.message ?? String(err)}`);
-    }
-  }
-
-  async function pickAndPairSummary(): Promise<void> {
-    const path = await openFileDialog({
-      multiple: false,
-      filters: [{ name: "Lanread 摘要", extensions: ["md"] }],
-    });
-    if (!path) return;
-    try {
-      const payload = await api.pairSummary(path);
-      applyPayload(payload, { force: true });
-    } catch (err) {
-      const e = err as { message?: string };
-      alert(`配对失败：${e?.message ?? String(err)}`);
     }
   }
 

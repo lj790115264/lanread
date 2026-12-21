@@ -11,7 +11,6 @@ export interface SummaryPanelCallbacks {
   onItemClick: (itemId: string) => void;
   onTogglePin: (itemId: string, pinned: boolean) => void;
   onStartSelect: (itemId: string) => void;
-  onPairSummary: () => void;
 }
 
 const STATUS_CLASS: Record<SourceStatus, string> = {
@@ -54,9 +53,8 @@ export class SummaryPanel {
     this.emptyEl = document.createElement("div");
     this.emptyEl.className = "lr-empty";
     this.emptyEl.innerHTML =
-      '还没有 AI 摘要。用 lanread-summarize skill 生成 <code>&lt;文档名&gt;.summary.md</code>，或<button class="lr-btn-link" id="lr-pair-btn">手动选择摘要文件…</button>';
+      '还没有 AI 摘要。用 lanread-summarize skill 生成 <code>&lt;文档名&gt;.summary.md</code>，与原文放在同一目录，打开任一文件即可自动配对。';
     this.root.append(this.filterBar, this.listEl, this.emptyEl);
-    this.emptyEl.querySelector("#lr-pair-btn")?.addEventListener("click", () => this.cb.onPairSummary());
   }
 
   private buildFilterBar(): void {
