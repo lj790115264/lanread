@@ -91,7 +91,7 @@ export class SummaryPanel {
     );
   }
 
-  render(payload: DocumentPayload | null, activeId: string | null): void {
+  render(payload: DocumentPayload | null, activeId: string | null, notedKeys?: Set<string>): void {
     this.hideHover();
     this.payload = payload;
     this.activeId = activeId;
@@ -147,6 +147,15 @@ export class SummaryPanel {
       prio.className = `lr-prio-tag prio-${item.priority}`;
       prio.textContent = PRIORITY_LABEL[item.priority];
       head.appendChild(prio);
+
+      // 已有个人笔记的条目加小徽标（笔记按 item_key 关联）。
+      if (notedKeys?.has(item.item_key)) {
+        const flag = document.createElement("span");
+        flag.className = "lr-note-flag";
+        flag.textContent = "📝";
+        flag.title = "已有个人笔记（见右栏）";
+        head.appendChild(flag);
+      }
       el.prepend(head);
 
       const st = worstStatus(item);

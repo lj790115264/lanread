@@ -1,6 +1,8 @@
-/** 顶部工具栏：打开 / 摘要配对 / 阅读·编辑切换 / 保存 / 冲突横幅。 */
+/** 顶部工具栏：打开 / 摘要配对 / 阅读·编辑切换 / 笔记开关 / 保存 / 冲突横幅。 */
 
 import type { DocumentPayload, ViewMode } from "../types";
+
+export type NarrowTab = "summary" | "doc" | "notes";
 
 export interface ToolbarCallbacks {
   onOpen: () => void;
@@ -9,7 +11,8 @@ export interface ToolbarCallbacks {
   onConflictReload: () => void;
   onConflictOverwrite: () => void;
   onDismissConflict: () => void;
-  onNarrowTab?: (tab: "summary" | "doc") => void;
+  /** 笔记栏显隐开关（偏好持久化在 ui_state）。 */
+  onToggleNotes?: () => void;
 }
 
 export class Toolbar {
@@ -18,6 +21,7 @@ export class Toolbar {
   private summaryEl: HTMLElement;
   private readBtn: HTMLButtonElement;
   private editBtn: HTMLButtonElement;
+  private notesBtn: HTMLButtonElement;
   private saveBtn: HTMLButtonElement;
   private dirtyEl: HTMLElement;
   private banner: HTMLElement;
@@ -34,6 +38,7 @@ export class Toolbar {
     const openBtn = this.btn("打开", () => this.cb.onOpen(), "打开 Markdown 文档");
     this.readBtn = this.btn("阅读", () => this.cb.onToggleMode("reading"));
     this.editBtn = this.btn("编辑", () => this.cb.onToggleMode("editing"));
+    this.notesBtn = this.btn("笔记", () => this.cb.onToggleNotes?.(), "显示/隐藏个人笔记栏");
     this.saveBtn = this.btn("保存", () => this.cb.onSave(), "写回原文（Ctrl+S）");
     this.saveBtn.classList.add("primary");
     this.dirtyEl = document.createElement("span");
@@ -55,15 +60,22 @@ export class Toolbar {
       this.titleEl,
       this.summaryEl,
       seg,
+      this.notesBtn,
       this.dirtyEl,
       this.saveBtn,
     );
 
-    // 窄屏 Segmented Control（阅读 / 编辑之外的第三态：总结）。
+    // 窄屏 Segmented Control（顺序与三栏布局一致：笔记 | AI 总结 | 原文）。
+    // 回调走类属性 this.onNarrowTab（main.ts 以属性赋值方式接线）。
     this.narrowTabs = document.createElement("div");
     this.narrowTabs.className = "lr-narrow-tabs";
-    const tabSummary = this.btn("AI 总结", () => this.cb.onNarrowTab?.("summary"));
-    const tabDoc = this.btn("原文", () => this.cb.onNarrowTab?.("doc"));    this.narrowTabs.append(tabSummary, tabDoc);
+    const tabNotes = this.btn("我的笔记", () => this.onNarrowTab?.("notes"));
+    const tabSummary = this.btn("AI 总结", () => this.onNarrowTab?.("summary"));
+    const tabDoc = this.btn("原文", () => this.onNarrowTab?.("doc"));
+    tabNotes.dataset.tab = "notes";
+    tabSummary.dataset.tab = "summary";
+    tabDoc.dataset.tab = "doc";
+    this.narrowTabs.append(tabNotes, tabSummary, tabDoc);
     this.narrowTabs.style.display = "none";
     this.root.insertAdjacentElement("afterend", this.narrowTabs);
 
@@ -82,7 +94,7 @@ export class Toolbar {
     this.root.insertAdjacentElement("afterend", this.banner);
   }
 
-  onNarrowTab: ((tab: "summary" | "doc") => void) | null = null;
+  onNarrowTab: ((tab: NarrowTab) => void) | null = null;
 
   private btn(
     label: string,
@@ -136,6 +148,19 @@ export class Toolbar {
     this.saveBtn.textContent = saving ? "保存中…" : "保存";
   }
 
+  /** 笔记开关的激活态。 */
+  setNotesOn(on: boolean): void {
+    this.notesBtn.classList.toggle("on", on);
+  }
+
+  /** 无配对摘要时禁用笔记开关。 */
+  setNotesAvailable(available: boolean): void {
+    this.notesBtn.disabled = !available;
+    this.notesBtn.title = available
+      ? "显示/隐藏个人笔记栏"
+      : "配对导读后才能使用笔记栏";
+  }
+
   setNarrow(narrow: boolean): void {
     this.narrow = narrow;
     // 窄屏：精简工具栏，显示标签页。
@@ -143,9 +168,9 @@ export class Toolbar {
     this.narrowTabs.style.display = narrow ? "" : "none";
   }
 
-  narrowTab(tab: "summary" | "doc"): void {
-    this.narrowTabs.querySelectorAll("button").forEach((b, i) => {
-      b.classList.toggle("on", (i === 0) === (tab === "summary"));
+  narrowTab(tab: NarrowTab): void {
+    this.narrowTabs.querySelectorAll("button").forEach((b) => {
+      b.classList.toggle("on", (b as HTMLElement).dataset.tab === tab);
     });
   }
 

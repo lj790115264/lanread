@@ -277,6 +277,29 @@ fn inject_attributes(
     out
 }
 
+/// 把摘要开头的 YAML front matter 各行置空（保留行号，供 markers 对齐），
+/// 避免 `lanread:` 等键被当作正文渲染出来。
+fn strip_frontmatter_for_render(source: &str) -> String {
+    let lines: Vec<&str> = source.lines().collect();
+    if lines.first().map(|l| l.trim()) != Some("---") {
+        return source.to_string();
+    }
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut in_fm = true;
+    for (i, l) in lines.iter().enumerate() {
+        if in_fm {
+            // 第一行的 "---" 是围栏开头，不能当作围栏结束。
+            out.push(String::new());
+            if i > 0 && l.trim() == "---" {
+                in_fm = false;
+            }
+            continue;
+        }
+        out.push((*l).to_string());
+    }
+    out.join("\n")
+}
+
 fn sanitize(html: &str) -> String {
     let mut builder = ammonia::Builder::default();
     builder.generic_attributes(
@@ -344,7 +367,9 @@ pub fn parse(source: &str) -> ParsedDoc {
 /// gets the marker (start-line matching keeps loose list items — whose
 /// <li> spans blank-line-separated paragraphs — marked).
 pub fn render_with_markers(source: &str, markers: &[(usize, usize, String)]) -> String {
-    let source_trimmed = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let source_trimmed = strip_frontmatter_for_render(
+        source.strip_prefix('\u{feff}').unwrap_or(source),
+    );
 
     let mut options = Options::default();
     options.extension.table = true;
@@ -355,7 +380,7 @@ pub fn render_with_markers(source: &str, markers: &[(usize, usize, String)]) -> 
     options.render.r#unsafe = true;
 
     let arena = Arena::new();
-    let root = parse_document(&arena, source_trimmed, &options);
+    let root = parse_document(&arena, &source_trimmed, &options);
 
     let mut item_map: HashMap<(String, String), String> = HashMap::new();
     for node in root.descendants() {

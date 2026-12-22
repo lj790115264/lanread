@@ -138,10 +138,37 @@ pub struct Session {
     pub summary_path: Option<PathBuf>,
     pub summary_hash: String,
     pub summary_text: String,
+    /// Free-form personal notes sidecar (`<stem>.notes.md`, one whole
+    /// Markdown document per source doc); present when a summary is paired.
+    /// `notes_text`/`notes_hash` are empty when the file does not exist yet.
+    pub notes_path: Option<PathBuf>,
+    pub notes_text: String,
+    pub notes_hash: String,
     /// (start_line, end_line, item_id) markers inside the summary file.
     pub entry_markers: Vec<(usize, usize, String)>,
     pub mapping: MappingDoc,
     pub watcher: Option<WatcherHandle>,
+}
+
+/// Derive the notes sidecar path from the summary path:
+/// `<stem>.summary.md` → `<stem>.notes.md` in the same directory.
+pub fn notes_path_for(summary_path: &Path) -> PathBuf {
+    let stem = summary_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
+        .strip_suffix(".summary.md")
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| {
+            summary_path
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default()
+        });
+    summary_path
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(format!("{}.notes.md", stem))
 }
 
 impl Session {
@@ -202,6 +229,11 @@ impl Session {
             } else {
                 Some(markdown::render_with_markers(&self.summary_text, &self.entry_markers))
             },
+            // Some whenever a summary is paired; empty content = no notes yet.
+            notes: self.notes_path.as_ref().map(|p| crate::models::NotesInfo {
+                path: p.to_string_lossy().to_string(),
+                content: self.notes_text.clone(),
+            }),
         }
     }
 
@@ -340,6 +372,18 @@ pub fn resolve_pair(given: &Path, store_dir: &Path) -> Result<PairResolution, Ap
     })
 }
 
+/// (Re)read the notes sidecar into the session; empty when absent/unreadable.
+fn reload_notes(session: &mut Session) {
+    let (text, hash) = session
+        .notes_path
+        .as_ref()
+        .filter(|p| p.exists())
+        .and_then(|p| read_text(p).ok())
+        .unwrap_or_else(|| (String::new(), String::new()));
+    session.notes_text = text;
+    session.notes_hash = hash;
+}
+
 /// Load the prior mapping: prefer the summary-keyed file, fall back to any
 /// doc-keyed legacy file.
 fn load_prior(
@@ -381,6 +425,9 @@ pub fn open_session(given: &Path, store_dir: &Path) -> Result<Session, AppError>
         summary_path: None,
         summary_hash: String::new(),
         summary_text: String::new(),
+        notes_path: None,
+        notes_text: String::new(),
+        notes_hash: String::new(),
         entry_markers: Vec::new(),
         mapping: MappingDoc::empty("", "", "", &now_rfc3339()),
         watcher: None,
@@ -396,6 +443,7 @@ pub fn open_session(given: &Path, store_dir: &Path) -> Result<Session, AppError>
         let (summary_text, _) = read_text(summary_path)?;
         import_summary(&mut session, summary_path, &summary_text);
     }
+    reload_notes(&mut session);
 
     session.sync_mapping_paths();
     persist(&session, store_dir)?;
@@ -430,6 +478,7 @@ pub fn import_summary(session: &mut Session, summary_path: &Path, summary_text: 
     session.summary_text = summary_text.to_string();
     session.entry_markers = entry_markers;
     session.summary_hash = store::content_hash(summary_text.as_bytes());
+    session.notes_path = Some(notes_path_for(summary_path));
 
     let docs_ref: Vec<(String, &[BlockInfo])> = session
         .docs
@@ -493,6 +542,56 @@ pub fn recompute_summary(
     }
     import_summary(session, &summary_path, &text);
     persist(session, store_dir)?;
+    Ok(Some(session.payload()))
+}
+
+/// Save the full notes sidecar content. Last-write-wins: the notes file is
+/// app-managed, so there is no conflict banner; external edits flow back
+/// through the watcher (`recompute_notes`). Returns the new content hash.
+pub fn write_notes(session: &mut Session, content: &str) -> Result<String, AppError> {
+    let Some(path) = session.notes_path.clone() else {
+        return Err(AppError::NotFound("没有配对的摘要，笔记不可用".to_string()));
+    };
+    // Atomic write (same pattern as write_document).
+    let dir = path
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    fs::create_dir_all(&dir)?;
+    let tmp = tempfile::Builder::new()
+        .prefix(".lanread-notes-")
+        .tempfile_in(&dir)?;
+    std::io::Write::write_all(&mut tmp.as_file(), content.as_bytes())?;
+    tmp.persist(&path).map_err(|e| AppError::Io(e.error))?;
+
+    let hash = store::content_hash(content.as_bytes());
+    session.notes_text = content.to_string();
+    session.notes_hash = hash.clone();
+    Ok(hash)
+}
+
+/// Recompute after the notes file changed on disk. Returns the fresh payload
+/// when something changed; Ok(None) when the disk content matches what we
+/// have (e.g. our own save echoed by the watcher).
+pub fn recompute_notes(session: &mut Session) -> Result<Option<DocumentPayload>, AppError> {
+    let Some(path) = session.notes_path.clone() else {
+        return Ok(None);
+    };
+    if !path.exists() {
+        if session.notes_hash.is_empty() {
+            return Ok(None);
+        }
+        // Deleted externally: reset to "no notes yet".
+        session.notes_text = String::new();
+        session.notes_hash = String::new();
+        return Ok(Some(session.payload()));
+    }
+    let (text, hash) = read_text(&path)?;
+    if hash == session.notes_hash {
+        return Ok(None);
+    }
+    session.notes_text = text;
+    session.notes_hash = hash;
     Ok(Some(session.payload()))
 }
 
@@ -748,5 +847,69 @@ mod tests {
         assert!(recompute_doc(&mut session, &b, store.path())
             .expect("echo")
             .is_none());
+    }
+
+    #[test]
+    fn notes_sidecar_roundtrip_and_echo_filter() {
+        let (_d, store, doc, sum) = setup("pair6");
+        write(&doc, "正文内容。\n");
+        write(&sum, "## 主题\n\n- 要点 [¶](lanread://L1)\n");
+        let mut session = open_session(&doc, store.path()).expect("open");
+
+        // Path derives from the summary, same directory.
+        let notes_path = session.notes_path.clone().expect("notes path");
+        assert_eq!(notes_path, sum.with_file_name("doc.notes.md"));
+        assert!(!notes_path.exists());
+        let before = session.payload().notes.expect("notes always present");
+        assert!(before.content.is_empty());
+
+        // First save creates the file (free-form markdown, user-owned).
+        let hash = write_notes(&mut session, "# 我的思考\n\n主线是可控参数 [¶](lanread://s/k1)。\n")
+            .expect("write notes");
+        assert!(notes_path.exists());
+        assert_eq!(hash, session.notes_hash);
+        assert_eq!(
+            session.payload().notes.expect("notes in payload").content,
+            session.notes_text
+        );
+
+        // Self-save echo is a no-op.
+        assert!(recompute_notes(&mut session).expect("echo").is_none());
+
+        // External change flows back.
+        write(&notes_path, "# 我的思考\n\n外部修改的内容。\n");
+        let payload = recompute_notes(&mut session).expect("recompute").expect("changed");
+        assert_eq!(
+            payload.notes.expect("notes").content.contains("外部修改"),
+            true
+        );
+
+        // Deletion resets to empty (no change when already empty).
+        fs::remove_file(&notes_path).expect("remove");
+        let payload = recompute_notes(&mut session).expect("recompute").expect("reset");
+        assert!(payload.notes.expect("notes").content.is_empty());
+        assert!(recompute_notes(&mut session).expect("still-empty").is_none());
+
+        // Notes survive a session reopen (keyed by the summary's directory).
+        write(&notes_path, "重开后仍在 [¶](lanread://s/k2)。\n");
+        let reopened = open_session(&doc, store.path()).expect("reopen");
+        assert_eq!(reopened.notes_text.contains("重开后仍在"), true);
+    }
+
+    #[test]
+    fn notes_without_summary_are_unavailable() {
+        let docs_dir = tempfile::tempdir().expect("docs tmp");
+        let store = tempfile::tempdir().expect("store tmp");
+        let doc = docs_dir.path().join("孤立.md");
+        write(&doc, "没有摘要的文档。\n");
+        let mut session = open_session(&doc, store.path()).expect("open");
+        assert!(session.notes_path.is_none());
+        assert!(session.payload().notes.is_none());
+        let err = write_notes(&mut session, "内容").expect_err("no summary");
+        match err {
+            AppError::NotFound(_) => {}
+            other => panic!("expected NotFound, got {:?}", other),
+        }
+        assert!(recompute_notes(&mut session).expect("no-op").is_none());
     }
 }

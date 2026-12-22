@@ -8,31 +8,38 @@ import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 
 import * as api from "./api";
 import { DocView } from "./components/DocView";
+import { NotesPanel, type AssocItem } from "./components/NotesPanel";
 import { SourceEditor } from "./components/SourceEditor";
 import { SplitPane } from "./components/SplitPane";
 import { SummaryPanel } from "./components/SummaryPanel";
-import { Toolbar } from "./components/Toolbar";
+import { Toolbar, type NarrowTab } from "./components/Toolbar";
+import { extractNoteKeys } from "./notes";
 import { Store } from "./state/store";
 import type { DocumentPayload, ViewMode } from "./types";
-
-type NarrowTab = "summary" | "doc";
 
 async function main(): Promise<void> {
   const store = new Store();
   const appRoot = document.getElementById("app")!;
 
   // --- Layout skeleton -----------------------------------------------------
+  // 三栏顺序：我的笔记 | 导读 | 原文（编辑模式的源码编辑器覆盖原文栏）。
   const toolbarRoot = document.createElement("header");
   const splitRoot = document.createElement("main");
   appRoot.append(toolbarRoot, splitRoot);
 
+  const notesRoot = document.createElement("aside");
   const summaryRoot = document.createElement("aside");
   const docRoot = document.createElement("section");
   const editorRoot = document.createElement("section");
-  splitRoot.append(summaryRoot, docRoot, editorRoot);
+  splitRoot.append(notesRoot, summaryRoot, docRoot, editorRoot);
 
   let narrowTab: NarrowTab = "summary";
   let saving = false;
+
+  /** 笔记栏是否可用：需要配对摘要（有配对即有旁车文件）。 */
+  function notesAvailable(): boolean {
+    return !!store.get().payload?.notes;
+  }
 
   // --- Components ----------------------------------------------------------
   const summaryPanel = new SummaryPanel(summaryRoot, {
@@ -51,6 +58,45 @@ async function main(): Promise<void> {
     onSaveRequest: () => void saveDocument(false),
   });
 
+  /** 关联弹窗用的导读条目列表（label 按当前位置编号）。 */
+  function assocItems(): AssocItem[] {
+    const payload = store.get().payload;
+    if (!payload) return [];
+    return payload.mapping.items.map((item, idx) => {
+      const topic = payload.mapping.topics.find((t) => t.id === item.topic_id);
+      return {
+        key: item.item_key,
+        label: `S${idx + 1}`,
+        title: topic?.title ?? "",
+        snippet: item.summary,
+      };
+    });
+  }
+
+  const notesPanel = new NotesPanel(notesRoot, {
+    onSave: async (path, text) => {
+      await api.saveNotes(path, text);
+      // 自身保存的 watcher echo 被后端 hash 过滤（不会有新 payload 推回），
+      // 本地同步 notes 内容并刷新条目上的"已关联"徽标。
+      const payload = store.get().payload;
+      if (payload?.notes && payload.notes.path === path) {
+        payload.notes.content = text;
+        summaryPanel.render(
+          payload,
+          store.get().activeSummaryId,
+          extractNoteKeys(text),
+        );
+      }
+    },
+    getItems: assocItems,
+    // 点击笔记渲染视图里的关联锚点 → 激活对应导读条目（对照高亮）。
+    onActivateItem: (itemKey) => {
+      const payload = store.get().payload;
+      const item = payload?.mapping.items.find((i) => i.item_key === itemKey);
+      if (item) setActive(item.id);
+    },
+  });
+
   const toolbar = new Toolbar(toolbarRoot, {
     onOpen: () => void pickAndOpen(),
     onToggleMode: (mode) => switchMode(mode),
@@ -58,6 +104,7 @@ async function main(): Promise<void> {
     onConflictReload: () => resolveConflict(),
     onConflictOverwrite: () => void saveDocument(true),
     onDismissConflict: () => toolbar.showConflict(false),
+    onToggleNotes: () => toggleNotesVisible(),
   });
   toolbar.setMode("reading");
   toolbar.onNarrowTab = (tab) => {
@@ -68,11 +115,20 @@ async function main(): Promise<void> {
   const split = new SplitPane(
     splitRoot,
     0.38,
+    0.24,
     (ratio) => {
       const payload = store.get().payload;
       if (payload) {
         void api
           .saveUiState({ ...payload.mapping.ui_state, split_ratio: ratio })
+          .catch(() => {});
+      }
+    },
+    (notesRatio) => {
+      const payload = store.get().payload;
+      if (payload) {
+        void api
+          .saveUiState({ ...payload.mapping.ui_state, notes_ratio: notesRatio })
           .catch(() => {});
       }
     },
@@ -82,7 +138,20 @@ async function main(): Promise<void> {
       applyNarrowVisibility();
     },
   );
-  split.panes(summaryRoot, docRoot, editorRoot);
+  split.panes(notesRoot, summaryRoot, docRoot, editorRoot);
+
+  /** 笔记栏显隐开关（偏好随 ui_state 持久化）。 */
+  function toggleNotesVisible(): void {
+    const next = !store.get().notesVisible;
+    store.set({ notesVisible: next });
+    applyNarrowVisibility();
+    const payload = store.get().payload;
+    if (payload) {
+      void api
+        .saveUiState({ ...payload.mapping.ui_state, notes_visible: next })
+        .catch(() => {});
+    }
+  }
 
   // --- Helpers -------------------------------------------------------------
   function applyPayload(payload: DocumentPayload, opts?: { force?: boolean }): void {
@@ -94,7 +163,11 @@ async function main(): Promise<void> {
     }
     toolbar.showConflict(false);
     toolbar.setPayload(payload);
-    summaryPanel.render(payload, s.activeSummaryId);
+    toolbar.setNotesOn(s.notesVisible);
+    toolbar.setNotesAvailable(notesAvailable());
+    const noted = extractNoteKeys(payload.notes?.content ?? "");
+    summaryPanel.render(payload, s.activeSummaryId, noted);
+    notesPanel.setNotes(payload.notes);
     const doc = store.activeDoc();
     if (doc) {
       docView.setDocTabs(payload.docs, doc.key);
@@ -115,8 +188,10 @@ async function main(): Promise<void> {
     const payload = store.get().payload;
     if (!payload) return;
     if (itemId) {
-      // 条目的锚点落在别的文档时，自动切过去（design：点击总结条 → 对照高亮）。
       const item = payload.mapping.items.find((i) => i.id === itemId);
+      // 反向对照：笔记里有这条导读的关联锚点时，定位并选中对应文字。
+      if (item) notesPanel.revealAnchor(item.item_key);
+      // 条目的锚点落在别的文档时，自动切过去（design：点击总结条 → 对照高亮）。
       const doc = store.activeDoc();
       const keys = new Set(item?.sources.filter((s) => s.block_id).map((s) => s.doc || payload.active_doc) ?? []);
       if (doc && keys.size > 0 && !keys.has(doc.key)) {
@@ -127,7 +202,7 @@ async function main(): Promise<void> {
     const doc = store.activeDoc();
     if (!doc) return;
     docView.applyActive(doc, payload.mapping, itemId, doc.key);
-    summaryPanel.render(payload, itemId);
+    summaryPanel.render(payload, itemId, extractNoteKeys(payload.notes?.content ?? ""));
     void api
       .saveUiState({ ...payload.mapping.ui_state, last_active_summary_id: itemId })
       .catch(() => {});
@@ -222,26 +297,29 @@ async function main(): Promise<void> {
   function applyNarrowVisibility(): void {
     const narrow = store.get().narrow;
     const editing = store.get().viewMode === "editing";
+    // 宽屏三栏显隐用 CSS 类（lr-notes-hidden）；窄屏按 tab 切换。
+    splitRoot.classList.toggle(
+      "lr-notes-hidden",
+      !store.get().notesVisible || !notesAvailable(),
+    );
     if (!narrow) {
       summaryRoot.style.display = editing ? "none" : "";
       docRoot.style.display = "";
       editorRoot.style.display = editing ? "" : "none";
+      notesRoot.style.display = "";
       return;
     }
     if (editing) {
       summaryRoot.style.display = "none";
       docRoot.style.display = "none";
       editorRoot.style.display = "";
+      notesRoot.style.display = "none";
       return;
     }
     editorRoot.style.display = "none";
-    if (narrowTab === "summary") {
-      summaryRoot.style.display = "";
-      docRoot.style.display = "none";
-    } else {
-      summaryRoot.style.display = "none";
-      docRoot.style.display = "";
-    }
+    summaryRoot.style.display = narrowTab === "summary" ? "" : "none";
+    docRoot.style.display = narrowTab === "doc" ? "" : "none";
+    notesRoot.style.display = narrowTab === "notes" ? "" : "none";
     toolbar.narrowTab(narrowTab);
   }
 
@@ -298,6 +376,9 @@ async function main(): Promise<void> {
       applyPayload(payload, { force: true });
       const ui = payload.mapping.ui_state;
       split.setRatio(ui.split_ratio);
+      split.setNotesRatio(ui.notes_ratio);
+      store.set({ notesVisible: ui.notes_visible });
+      applyNarrowVisibility();
       if (ui.view_mode === "editing") switchMode("editing");
     } catch (err) {
       const e = err as { message?: string };
@@ -312,9 +393,12 @@ async function main(): Promise<void> {
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
+      notesPanel.flush();
       void saveDocument(false);
     }
   });
+  // 失焦前把未落盘的笔记立即写掉。
+  window.addEventListener("blur", () => notesPanel.flush());
 
   // --- IPC events ----------------------------------------------------------
   await api.onDocChanged((event) => {
@@ -340,6 +424,8 @@ async function main(): Promise<void> {
         .saveUiState({
           ...payload.mapping.ui_state,
           split_ratio: split.currentRatio(),
+          notes_ratio: split.currentNotesRatio(),
+          notes_visible: store.get().notesVisible,
           summary_scroll_ratio: summaryPanel.scrollRatio(),
           doc_scroll_ratio: docView.scrollRatio(),
         })
@@ -353,6 +439,16 @@ async function main(): Promise<void> {
   window.addEventListener("resize", scheduleUiSave);
 
   applyNarrowVisibility();
+
+  // 开发期自动化验证钩子（产品构建不含）。
+  if (import.meta.env.DEV) {
+    (window as unknown as Record<string, unknown>).__lanread = {
+      openPath,
+      setActive,
+      store,
+      notesPanel,
+    };
+  }
 }
 
 void main();

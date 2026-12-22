@@ -53,10 +53,13 @@ function payloadWithItems(ids: string[], docs: DocInfo[]): DocumentPayload {
         summary_scroll_ratio: 0,
         doc_scroll_ratio: 0,
         view_mode: "reading",
+        notes_visible: true,
+        notes_ratio: 0.24,
       },
     },
     summary_exists: true,
     summary_html: null,
+    notes: null,
   };
 }
 

@@ -137,6 +137,20 @@ pub struct UiState {
     pub doc_scroll_ratio: f64,
     /// "reading" | "editing"
     pub view_mode: String,
+    /// Notes column toggle (persists the toolbar switch).
+    #[serde(default = "default_true")]
+    pub notes_visible: bool,
+    /// Notes column width as a fraction of the remaining space (doc + notes).
+    #[serde(default = "default_notes_ratio")]
+    pub notes_ratio: f64,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_notes_ratio() -> f64 {
+    0.24
 }
 
 impl Default for UiState {
@@ -147,6 +161,8 @@ impl Default for UiState {
             summary_scroll_ratio: 0.0,
             doc_scroll_ratio: 0.0,
             view_mode: "reading".to_string(),
+            notes_visible: true,
+            notes_ratio: 0.24,
         }
     }
 }
@@ -205,6 +221,15 @@ pub struct DocPayload {
     pub blocks: Vec<BlockInfo>,
 }
 
+/// The free-form personal notes sidecar file (`<stem>.notes.md`, one whole
+/// Markdown document). Content is shipped raw; the WebView owns it verbatim
+/// and embeds `[¶](lanread://s/<item_key>)` anchors for item associations.
+#[derive(Debug, Clone, Serialize)]
+pub struct NotesInfo {
+    pub path: String,
+    pub content: String,
+}
+
 /// Full payload returned when a document is opened / reloaded / changed.
 #[derive(Debug, Clone, Serialize)]
 pub struct DocumentPayload {
@@ -218,6 +243,8 @@ pub struct DocumentPayload {
     /// Summary rendered as a readable document; anchor-bearing blocks carry
     /// `data-item-id` (None when no summary is paired).
     pub summary_html: Option<String>,
+    /// Personal notes sidecar (None when no summary is paired).
+    pub notes: Option<NotesInfo>,
 }
 
 #[derive(Debug, Clone, Serialize)]

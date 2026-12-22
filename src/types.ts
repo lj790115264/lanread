@@ -45,6 +45,8 @@ export interface UiState {
   summary_scroll_ratio: number;
   doc_scroll_ratio: number;
   view_mode: ViewMode;
+  notes_visible: boolean;
+  notes_ratio: number;
 }
 
 export interface MappingDoc {
@@ -70,6 +72,12 @@ export interface DocInfo {
   blocks: BlockInfo[];
 }
 
+/** Personal notes sidecar (`<stem>.notes.md`); content is raw file text. */
+export interface NotesInfo {
+  path: string;
+  content: string;
+}
+
 export interface DocumentPayload {
   /** All source documents (one element for legacy single-doc summaries). */
   docs: DocInfo[];
@@ -79,6 +87,8 @@ export interface DocumentPayload {
   mapping: MappingDoc;
   summary_exists: boolean;
   summary_html: string | null;
+  /** Present whenever a summary is paired; empty content = no notes yet. */
+  notes: NotesInfo | null;
 }
 
 export interface SaveOutcome {
@@ -87,7 +97,7 @@ export interface SaveOutcome {
 }
 
 export interface ChangedEvent {
-  kind: "doc" | "summary";
+  kind: "doc" | "summary" | "notes";
   payload: DocumentPayload;
 }
 

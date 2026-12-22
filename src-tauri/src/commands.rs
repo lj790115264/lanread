@@ -20,7 +20,7 @@ pub struct AppState {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangedEvent {
-    /// "doc" | "summary"
+    /// "doc" | "summary" | "notes"
     kind: String,
     payload: DocumentPayload,
 }
@@ -28,9 +28,27 @@ pub struct ChangedEvent {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorEvent {
-    /// "doc" | "summary"
+    /// "doc" | "summary" | "notes"
     kind: String,
     message: String,
+}
+
+/// Which session partner a watched file change belongs to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ChangeKind {
+    Doc,
+    Summary,
+    Notes,
+}
+
+impl ChangeKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            ChangeKind::Doc => "doc",
+            ChangeKind::Summary => "summary",
+            ChangeKind::Notes => "notes",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,7 +62,7 @@ pub struct SaveOutcome {
 // Watcher wiring
 // ---------------------------------------------------------------------------
 
-/// Install a watcher covering every session doc dir + the summary dir.
+/// Install a watcher covering every session doc dir + the summary/notes dir.
 fn install_watcher(app: &AppHandle, state: &AppState) -> Result<(), AppError> {
     let paths: Vec<PathBuf> = {
         let guard = state.session.lock().expect("session lock");
@@ -52,6 +70,9 @@ fn install_watcher(app: &AppHandle, state: &AppState) -> Result<(), AppError> {
             Some(s) => {
                 let mut v: Vec<PathBuf> = s.docs.iter().map(|d| d.path.clone()).collect();
                 if let Some(p) = &s.summary_path {
+                    v.push(p.clone());
+                }
+                if let Some(p) = &s.notes_path {
                     v.push(p.clone());
                 }
                 v
@@ -66,15 +87,18 @@ fn install_watcher(app: &AppHandle, state: &AppState) -> Result<(), AppError> {
 
     let handle = session::start_watcher(&paths, move |changed| {
         for path in changed {
-            // Which partner changed: a source doc (by key) or the summary?
+            // Which partner changed: a source doc (by key), the summary, or
+            // the notes sidecar?
             let target = {
                 let guard = session_arc.lock().expect("session lock");
                 match guard.as_ref() {
                     Some(s) => {
-                        if let Some(doc) = s.doc_by_path(&path) {
-                            Some((doc.key.clone(), false))
+                        if s.doc_by_path(&path).is_some() {
+                            Some(ChangeKind::Doc)
                         } else if s.summary_path.as_ref() == Some(&path) {
-                            Some((String::new(), true))
+                            Some(ChangeKind::Summary)
+                        } else if s.notes_path.as_ref() == Some(&path) {
+                            Some(ChangeKind::Notes)
                         } else {
                             None
                         }
@@ -82,33 +106,36 @@ fn install_watcher(app: &AppHandle, state: &AppState) -> Result<(), AppError> {
                     None => None,
                 }
             };
-            let Some((_doc_key, is_summary)) = target else { continue };
+            let Some(target) = target else { continue };
 
             let result = {
                 let mut guard = session_arc.lock().expect("session lock");
                 let Some(session) = guard.as_mut() else {
                     continue;
                 };
-                if is_summary {
-                    session::recompute_summary(session, &store_dir)
-                } else {
-                    let path = path.clone();
-                    session::recompute_doc(session, &path, &store_dir)
+                match target {
+                    ChangeKind::Doc => session::recompute_doc(session, &path, &store_dir),
+                    ChangeKind::Summary => session::recompute_summary(session, &store_dir),
+                    ChangeKind::Notes => session::recompute_notes(session),
                 }
-                .map(|opt| opt.map(|payload| (is_summary, payload)))
+                .map(|opt| opt.map(|payload| (target, payload)))
             };
             match result {
-                Ok(Some((summary, payload))) => {
-                    let kind = if summary { "summary" } else { "doc" }.to_string();
-                    let _ = app.emit("doc://changed", ChangedEvent { kind, payload });
+                Ok(Some((kind, payload))) => {
+                    let _ = app.emit(
+                        "doc://changed",
+                        ChangedEvent {
+                            kind: kind.as_str().to_string(),
+                            payload,
+                        },
+                    );
                 }
                 Ok(None) => {}
                 Err(err) => {
-                    let kind = if is_summary { "summary" } else { "doc" }.to_string();
                     let _ = app.emit(
                         "doc://error",
                         ErrorEvent {
-                            kind,
+                            kind: target.as_str().to_string(),
                             message: err.to_string(),
                         },
                     );
@@ -168,6 +195,16 @@ fn recompute_all(
                 "doc://changed",
                 ChangedEvent {
                     kind: "summary".into(),
+                    payload: payload.clone(),
+                },
+            );
+            last = Some(payload);
+        }
+        if let Some(payload) = session::recompute_notes(session)? {
+            let _ = app.emit(
+                "doc://changed",
+                ChangedEvent {
+                    kind: "notes".into(),
                     payload: payload.clone(),
                 },
             );
@@ -245,6 +282,25 @@ pub fn save_document(
 pub fn save_ui_state(state: State<'_, AppState>, ui_state: UiState) -> Result<(), CmdError> {
     with_session(&state, |session| {
         session::save_ui_state(session, ui_state, &state.store_dir)
+    })
+}
+
+/// Save the personal notes sidecar. The path must be the session's own notes
+/// file (guards against writes to arbitrary locations).
+#[tauri::command]
+pub fn save_notes(state: State<'_, AppState>, path: String, content: String) -> Result<(), CmdError> {
+    with_session(&state, |session| {
+        let expected = session.notes_path.as_ref().ok_or_else(|| {
+            AppError::NotFound("没有配对的摘要，笔记不可用".to_string())
+        })?;
+        if expected != &PathBuf::from(&path) {
+            return Err(AppError::NotFound(format!(
+                "笔记路径与当前会话不符: {}",
+                path
+            )));
+        }
+        session::write_notes(session, &content)?;
+        Ok(())
     })
 }
 

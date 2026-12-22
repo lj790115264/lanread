@@ -28,6 +28,10 @@ export function saveDocument(
   return invoke("save_document", { path, content, baseHash, force });
 }
 
+export function saveNotes(path: string, content: string): Promise<void> {
+  return invoke("save_notes", { path, content });
+}
+
 export function saveUiState(uiState: UiState): Promise<void> {
   return invoke("save_ui_state", { uiState });
 }

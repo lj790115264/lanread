@@ -170,7 +170,7 @@ body {
   gap: 8px;
 }
 
-/* Split panes */
+/* Split panes（导读 | 原文 | 笔记，两根分割线占 10px） */
 .lr-split {
   display: flex;
   flex: 1 1 auto;
@@ -178,10 +178,15 @@ body {
   --summary-ratio: 0.38;
   --summary-min: 260px;
   --doc-min: 360px;
+  --notes-ratio: 0.24;
+  --notes-min: 220px;
 }
 
 .lr-pane-summary {
-  width: calc((100% - 5px) * var(--summary-ratio));
+  /* flex 基准固定：宽度完全由 ratio 决定，不参与 flex 收缩
+     （否则原文栏的长内容会把收缩压力全部压在本栏上，width 被掩盖）。 */
+  flex: 0 0 auto;
+  width: calc((100% - 10px) * var(--summary-ratio));
   min-width: var(--summary-min);
   border-right: 1px solid var(--lr-border);
   background: var(--lr-panel);
@@ -191,7 +196,8 @@ body {
 }
 
 .lr-pane-doc {
-  flex: 1 1 auto;
+  /* basis 0：只吃剩余空间，内容宽度不参与布局计算（溢出走内部滚动）。 */
+  flex: 1 1 0;
   min-width: var(--doc-min);
   min-height: 0;
   position: relative;
@@ -209,6 +215,97 @@ body {
 
 .lr-split.lr-editing .lr-pane-editor {
   display: block;
+}
+
+.lr-pane-notes {
+  flex: 0 0 auto;
+  width: calc((100% - 10px) * var(--notes-ratio));
+  min-width: var(--notes-min);
+  border-right: 1px solid var(--lr-border);
+  background: var(--lr-panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.lr-split.lr-notes-hidden .lr-pane-notes,
+.lr-split.lr-notes-hidden .lr-divider-notes {
+  display: none;
+}
+
+/* 笔记栏内部 */
+/* .lr-notes 与 .lr-pane-notes 是同一元素：布局属性只由 .lr-pane-notes 定义，
+   避免同优先级规则按顺序覆盖导致 flex/width 冲突（曾致拖动分割线宽度不动）。 */
+
+.lr-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--lr-border);
+  flex: 0 0 auto;
+}
+
+.lr-notes-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lr-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lr-notes-status {
+  font-size: 11px;
+  color: var(--lr-muted, #8a8f98);
+  flex: 0 0 auto;
+}
+
+.lr-notes-input {
+  flex: 1 1 auto;
+  min-height: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 12px;
+  background: var(--lr-panel);
+  color: var(--lr-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.lr-notes-empty {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  color: var(--lr-muted, #8a8f98);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* 笔记编辑器容器（CodeMirror 实时美化渲染，参照 notebook BodyEditor） */
+.lr-notes-cm {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.lr-notes-cm .cm-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 摘要条目上的"已有笔记"徽标 */
+.lr-note-flag {
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.85;
 }
 
 .lr-divider {
@@ -559,10 +656,12 @@ body.lr-dragging {
 }
 
 .lr-split.lr-narrow .lr-pane-summary,
-.lr-split.lr-narrow .lr-pane-doc {
+.lr-split.lr-narrow .lr-pane-doc,
+.lr-split.lr-narrow .lr-pane-notes {
   width: 100%;
   min-width: 0;
   border-right: none;
+  border-left: none;
   flex: 1 1 auto;
 }
 

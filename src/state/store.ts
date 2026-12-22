@@ -18,6 +18,8 @@ export interface AppState {
   /** Payload received while dirty, awaiting the user's conflict choice. */
   pendingPayload: DocumentPayload | null;
   narrow: boolean;
+  /** Notes column toggle (persisted preference). */
+  notesVisible: boolean;
 }
 
 export type Listener = (state: AppState) => void;
@@ -32,6 +34,7 @@ export function initialState(): AppState {
     docDirty: false,
     pendingPayload: null,
     narrow: window.innerWidth < 900,
+    notesVisible: true,
   };
 }
 
@@ -90,6 +93,7 @@ export class Store {
       activeDocKey: keepDoc,
       pendingPayload: null,
       activeSummaryId: stillActive,
+      notesVisible: payload.mapping.ui_state.notes_visible,
     });
   }
 }
