@@ -23,7 +23,9 @@ export async function highlightCodeIn(root: HTMLElement): Promise<void> {
   const blocks = [...root.querySelectorAll("pre code")].filter((el) => {
     if ((el as HTMLElement).dataset.lrHljs) return false;
     const cls = el.className;
-    return !cls.includes("language-mermaid") && !cls.includes("mermaid");
+    // mermaid 块由 mermaid.ts 接管；diff 块由 diffview.ts 接管（两列对比）
+    return !cls.includes("language-mermaid") && !cls.includes("mermaid")
+      && !/\b(?:language|lang)-(?:diff|patch)\b/.test(cls);
   });
   if (blocks.length === 0) return;
   const hljs = await ensureHljs();

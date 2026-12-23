@@ -47,7 +47,6 @@ const mapping: MappingDoc = {
     last_active_summary_id: null,
     summary_scroll_ratio: 0,
     doc_scroll_ratio: 0,
-    view_mode: "reading",
     notes_visible: true,
     notes_ratio: 0.24,
   },

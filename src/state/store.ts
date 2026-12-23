@@ -3,20 +3,15 @@
  * re-render costs explicit and testable without a DOM.
  */
 
-import type { DocInfo, DocumentPayload, Priority, ViewMode } from "../types";
+import type { DocInfo, DocumentPayload, Priority } from "../types";
 
 export interface AppState {
   payload: DocumentPayload | null;
   /** Key of the source document shown in the right pane. */
   activeDocKey: string | null;
-  viewMode: ViewMode;
   /** Currently active summary item id (drives the `active` highlight). */
   activeSummaryId: string | null;
   priorityFilter: Priority | "all";
-  /** Editor has unsaved changes. */
-  docDirty: boolean;
-  /** Payload received while dirty, awaiting the user's conflict choice. */
-  pendingPayload: DocumentPayload | null;
   narrow: boolean;
   /** Notes column toggle (persisted preference). */
   notesVisible: boolean;
@@ -28,11 +23,8 @@ export function initialState(): AppState {
   return {
     payload: null,
     activeDocKey: null,
-    viewMode: "reading",
     activeSummaryId: null,
     priorityFilter: "all",
-    docDirty: false,
-    pendingPayload: null,
     narrow: window.innerWidth < 900,
     notesVisible: true,
   };
@@ -72,16 +64,11 @@ export class Store {
 
   /** Apply a fresh payload from open/reload/change, keeping selection state
    * coherent (active item may no longer exist). */
-  applyPayload(payload: DocumentPayload, opts?: { force?: boolean }): void {
+  applyPayload(payload: DocumentPayload): void {
     const s = this.state;
-    if (s.docDirty && !opts?.force) {
-      this.set({ pendingPayload: payload });
-      return;
-    }
-    const stillActive =
-      payload.mapping.items.some((i) => i.id === s.activeSummaryId)
-        ? s.activeSummaryId
-        : null;
+    const stillActive = payload.mapping.items.some((i) => i.id === s.activeSummaryId)
+      ? s.activeSummaryId
+      : null;
     // Keep the user's focused doc when it still exists; otherwise fall back
     // to the payload's suggestion (primary).
     const keepDoc =
@@ -91,7 +78,6 @@ export class Store {
     this.set({
       payload,
       activeDocKey: keepDoc,
-      pendingPayload: null,
       activeSummaryId: stillActive,
       notesVisible: payload.mapping.ui_state.notes_visible,
     });

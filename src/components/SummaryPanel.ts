@@ -6,6 +6,7 @@
 
 import { PRIORITY_LABEL, STATUS_LABEL } from "../types";
 import { highlightCodeIn } from "../highlight";
+import { renderDiffBlocksIn } from "../diffview";
 import { renderMermaidIn } from "./mermaid";
 import type { DocumentPayload, Item, Priority, SourceStatus } from "../types";
 
@@ -116,6 +117,7 @@ export class SummaryPanel {
     this.listEl.innerHTML = payload.summary_html;
     void renderMermaidIn(this.listEl);
     void highlightCodeIn(this.listEl);
+    renderDiffBlocksIn(this.listEl);
 
     // Wire anchor links: clicking ¶ behaves like clicking its entry.
     this.listEl.querySelectorAll('a[href^="lanread://"], a[href^="#L"]').forEach((a) => {

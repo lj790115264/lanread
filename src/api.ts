@@ -7,7 +7,6 @@ import type {
   ChangedEvent,
   DocumentPayload,
   ErrorEvent,
-  SaveOutcome,
   UiState,
 } from "./types";
 
@@ -17,15 +16,6 @@ export function openDocument(path: string): Promise<DocumentPayload> {
 
 export function reloadDocument(): Promise<DocumentPayload | null> {
   return invoke("reload_document");
-}
-
-export function saveDocument(
-  path: string,
-  content: string,
-  baseHash: string,
-  force: boolean,
-): Promise<SaveOutcome> {
-  return invoke("save_document", { path, content, baseHash, force });
 }
 
 export function saveNotes(path: string, content: string): Promise<void> {

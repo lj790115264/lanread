@@ -135,7 +135,9 @@ pub struct UiState {
     pub last_active_summary_id: Option<String>,
     pub summary_scroll_ratio: f64,
     pub doc_scroll_ratio: f64,
-    /// "reading" | "editing"
+    /// 旧版"阅读/编辑"模式的遗留字段（前端已移除编辑功能；仅为兼容旧
+    /// mapping JSON 保留反序列化，序列化时省略）。
+    #[serde(default, skip_serializing)]
     pub view_mode: String,
     /// Notes column toggle (persists the toolbar switch).
     #[serde(default = "default_true")]
@@ -247,11 +249,6 @@ pub struct DocumentPayload {
     pub notes: Option<NotesInfo>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct SaveResult {
-    pub doc_hash: String,
-}
-
 /// IPC error shape: a stable machine-readable `code` plus message.
 #[derive(Debug, Clone, Serialize)]
 pub struct CmdError {
@@ -267,14 +264,6 @@ impl CmdError {
             code: code.to_string(),
             message: message.into(),
             disk_hash: None,
-        }
-    }
-
-    pub fn conflict(message: impl Into<String>, disk_hash: String) -> Self {
-        CmdError {
-            code: "conflict".to_string(),
-            message: message.into(),
-            disk_hash: Some(disk_hash),
         }
     }
 }

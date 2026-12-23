@@ -120,30 +120,6 @@ body {
   padding: 0;
 }
 
-.lr-seg {
-  display: flex;
-  border: 1px solid var(--lr-border);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.lr-seg .lr-btn {
-  border: none;
-  border-radius: 0;
-}
-
-.lr-seg .lr-btn + .lr-btn {
-  border-left: 1px solid var(--lr-border);
-}
-
-.lr-dirty-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--lr-warn);
-  display: inline-block;
-}
-
 .lr-narrow-tabs {
   display: flex;
   gap: 6px;
@@ -203,18 +179,6 @@ body {
   position: relative;
   display: flex;
   flex-direction: column;
-}
-
-.lr-pane-editor {
-  position: absolute;
-  inset: 0;
-  display: none;
-  min-width: var(--doc-min);
-  background: var(--lr-panel);
-}
-
-.lr-split.lr-editing .lr-pane-editor {
-  display: block;
 }
 
 .lr-pane-notes {
@@ -308,6 +272,119 @@ body {
   opacity: 0.85;
 }
 
+/* ```diff 块：折叠摘要条 + 展开后的两列对比（VS Code 浅色风格） */
+.lr-diff {
+  margin: 8px 0;
+  border: 1px solid var(--lr-border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--lr-panel);
+}
+
+.lr-diff-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  background: #f6f8fa;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--lr-text);
+  text-align: left;
+}
+
+.lr-diff-head:hover {
+  background: #eef1f4;
+}
+
+.lr-diff-caret {
+  font-size: 10px;
+  color: var(--lr-muted, #8a8f98);
+  transition: transform 0.15s ease;
+}
+
+.lr-diff.open .lr-diff-caret {
+  transform: rotate(90deg);
+}
+
+.lr-diff-title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: Consolas, "JetBrains Mono", monospace;
+}
+
+.lr-diff-stat {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 12px;
+}
+
+.lr-diff-add {
+  color: #1a7f37;
+}
+
+.lr-diff-del {
+  color: #cf222e;
+}
+
+.lr-diff-body {
+  border-top: 1px solid var(--lr-border);
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+/* 两栏各占一半、固定宽度；长行在各栏内部横向滚动（纵向跟随外层滚动） */
+.lr-diff-cols {
+  display: flex;
+  align-items: flex-start;
+}
+
+.lr-diff-col {
+  flex: 1 1 50%;
+  min-width: 0;
+  overflow-x: auto;
+  font-family: Consolas, "JetBrains Mono", monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.lr-diff-cell {
+  padding: 0 10px;
+  /* 不折行（VS Code diff 同款）：长行在本栏内横向滚动。
+     pre-wrap 的空格悬挂折行会把行高算错（曾致行间大片空白）。 */
+  white-space: pre;
+}
+
+.lr-diff-cell.lr-del {
+  background: #ffebe9;
+  border-left: 2px solid #cf222e;
+}
+
+.lr-diff-cell.lr-add {
+  background: #e6ffec;
+  border-left: 2px solid #1a7f37;
+}
+
+.lr-diff-cell.lr-diff-empty {
+  background: #fbfcfd;
+  min-height: 1.6em;
+}
+
+.lr-diff-cell.lr-hunk {
+  grid-column: 1 / -1;
+  background: #ddf4ff;
+  color: #57606a;
+  font-size: 11px;
+  padding: 2px 10px;
+}
+
 .lr-divider {
   flex: 0 0 5px;
   cursor: col-resize;
@@ -383,7 +460,8 @@ body.lr-dragging {
   padding: 12px 14px;
   border-radius: 8px;
   background: #f6f8fa;
-  overflow-x: auto;
+  max-height: 460px;
+  overflow: auto;
 }
 
 /* 代码语法高亮：VS Code Light+ 配色（highlight.js class，懒加载后注入） */
@@ -467,6 +545,22 @@ body.lr-dragging {
   height: auto;
   cursor: zoom-in;
   border-radius: 4px;
+}
+
+/* 代码块行级高亮层：导读锚点指向代码块内某几行时精确点亮（叠加在 pre 上） */
+.lr-doc-content pre[data-block-id],
+.lr-summary-doc pre[data-block-id] {
+  position: relative;
+}
+
+.lr-code-overlay {
+  position: absolute;
+  left: 0;
+  background: rgba(62, 125, 109, 0.3);
+  border-left: 2px solid var(--lr-accent, #3e7d6d);
+  pointer-events: none;
+  border-radius: 2px;
+  z-index: 1;
 }
 
 /* 点击放大的全屏遮罩：等比大图，点击任意处 / Esc 关闭 */
@@ -572,7 +666,8 @@ body.lr-dragging {
   border-radius: 6px;
   padding: 8px 10px;
   font-size: 12px;
-  overflow-x: auto;
+  max-height: 460px;
+  overflow: auto;
 }
 
 .lr-summary-doc code {
@@ -750,27 +845,6 @@ body.lr-dragging {
   font-size: 11px;
 }
 
-/* Editor */
-.lr-editor {
-  height: 100%;
-  overflow: hidden;
-}
-
-.lr-editor .cm-editor {
-  height: 100%;
-}
-
-.lr-editor .cm-scroller {
-  font-family: Consolas, "JetBrains Mono", monospace;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.lr-editor-flash {
-  background: var(--lr-active) !important;
-  transition: background 0.4s ease;
-}
-
 /* Narrow mode */
 .lr-split.lr-narrow {
   flex-direction: column;
@@ -788,11 +862,6 @@ body.lr-dragging {
 
 .lr-split.lr-narrow .lr-divider {
   display: none;
-}
-
-.lr-split.lr-narrow.lr-editing .lr-pane-editor {
-  position: static;
-  flex: 1 1 auto;
 }
 
 .lr-toolbar.narrow {

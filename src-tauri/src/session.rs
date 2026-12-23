@@ -27,18 +27,11 @@ pub enum AppError {
     Io(#[from] std::io::Error),
     #[error("store error: {0}")]
     Store(#[from] StoreError),
-    #[error("冲突: 文件已被外部修改")]
-    Conflict { disk_hash: String },
 }
 
 impl From<AppError> for CmdError {
     fn from(e: AppError) -> Self {
-        match e {
-            AppError::Conflict { disk_hash } => {
-                CmdError::conflict("文件已被外部修改，请选择重新加载或覆盖", disk_hash)
-            }
-            other => CmdError::new("error", other.to_string()),
-        }
+        CmdError::new("error", e.to_string())
     }
 }
 
@@ -595,67 +588,6 @@ pub fn recompute_notes(session: &mut Session) -> Result<Option<DocumentPayload>,
     Ok(Some(session.payload()))
 }
 
-/// Save editor content back to ONE source file with conflict detection.
-/// Returns the new content hash.
-pub fn write_document(
-    session: &mut Session,
-    doc_path: &Path,
-    content: &str,
-    base_hash: &str,
-    force: bool,
-    store_dir: &Path,
-) -> Result<String, AppError> {
-    let doc_path = dunce::canonicalize(doc_path).unwrap_or_else(|_| doc_path.to_path_buf());
-    let idx = session
-        .docs
-        .iter()
-        .position(|d| d.path == doc_path)
-        .ok_or_else(|| AppError::NotFound(doc_path.display().to_string()))?;
-
-    // Conflict check against the CURRENT disk content: if another process
-    // changed the file since the editor loaded it, refuse unless forced.
-    let disk_hash = if session.docs[idx].path.exists() {
-        store::content_hash(&fs::read(&session.docs[idx].path)?)
-    } else {
-        String::new()
-    };
-    if !base_hash.is_empty() && !force && disk_hash != base_hash {
-        return Err(AppError::Conflict { disk_hash });
-    }
-
-    // Atomic write.
-    let dir = session.docs[idx]
-        .path
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
-    fs::create_dir_all(&dir)?;
-    let tmp = tempfile::Builder::new()
-        .prefix(".lanread-save-")
-        .tempfile_in(&dir)?;
-    std::io::Write::write_all(&mut tmp.as_file(), content.as_bytes())?;
-    tmp.persist(&session.docs[idx].path)
-        .map_err(|e| AppError::Io(e.error))?;
-
-    // Adopt the new content locally.
-    let hash = store::content_hash(content.as_bytes());
-    {
-        let doc = &mut session.docs[idx];
-        doc.content = content.to_string();
-        doc.doc_hash = hash.clone();
-        doc.blocks = markdown::parse(content).blocks;
-    }
-    let docs_ref: Vec<(String, &[BlockInfo])> = session
-        .docs
-        .iter()
-        .map(|d| (d.key.clone(), d.blocks.as_slice()))
-        .collect();
-    rematch(&docs_ref, &mut session.mapping.items);
-    session.sync_mapping_paths();
-    persist(session, store_dir)?;
-    Ok(hash)
-}
-
 pub fn save_ui_state(
     session: &mut Session,
     ui: crate::models::UiState,
@@ -768,32 +700,6 @@ mod tests {
         assert_eq!(items[1].sources[0].status, crate::models::SourceStatus::Stale);
         // 丙: its old id b_3 now wraps 乙's moved text — dissimilar → stale.
         assert_eq!(items[2].sources[0].status, crate::models::SourceStatus::Stale);
-    }
-
-    #[test]
-    fn save_conflict_detected_then_force_overwrites() {
-        let (_d, store, doc, sum) = setup("pair5");
-        write(&doc, "原始内容。\n");
-        write(&sum, "## 主题\n\n- 要点 [¶](lanread://L1)\n");
-        let mut session = open_session(&doc, store.path()).expect("open");
-        let base = session.docs[0].doc_hash.clone();
-
-        // External edit behind our back.
-        write(&doc, "被外部修改的内容。\n");
-        let err = write_document(&mut session, &doc, "我的编辑。\n", &base, false, store.path());
-        match err {
-            Err(AppError::Conflict { .. }) => {}
-            other => panic!("expected conflict, got {:?}", other.map(|_| ())),
-        }
-        // Force wins.
-        let hash = write_document(&mut session, &doc, "我的编辑。\n", &base, true, store.path())
-            .expect("force save");
-        assert_eq!(fs::read_to_string(&doc).expect("read"), "我的编辑。\n");
-        assert_eq!(hash, session.docs[0].doc_hash);
-        // Self-save echo is a no-op.
-        assert!(recompute_doc(&mut session, &doc, store.path())
-            .expect("echo")
-            .is_none());
     }
 
     #[test]

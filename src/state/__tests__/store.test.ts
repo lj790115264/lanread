@@ -52,7 +52,6 @@ function payloadWithItems(ids: string[], docs: DocInfo[]): DocumentPayload {
         last_active_summary_id: null,
         summary_scroll_ratio: 0,
         doc_scroll_ratio: 0,
-        view_mode: "reading",
         notes_visible: true,
         notes_ratio: 0.24,
       },
@@ -72,20 +71,10 @@ describe("Store", () => {
     expect(seen).toBe(1);
   });
 
-  it("applyPayload with a dirty editor defers into pendingPayload", () => {
+  it("applyPayload applies immediately (no editor conflict flow)", () => {
     const store = new Store();
-    store.set({ docDirty: true });
     const p = payloadWithItems(["s1"], [doc("main", "sha256:aaa")]);
     store.applyPayload(p);
-    expect(store.get().pendingPayload).toBe(p);
-    expect(store.get().payload).toBeNull();
-  });
-
-  it("force applies and clears pending", () => {
-    const store = new Store();
-    store.set({ docDirty: true });
-    store.applyPayload(payloadWithItems(["s1"], [doc("main", "sha256:aaa")]), { force: true });
-    expect(store.get().pendingPayload).toBeNull();
     expect(store.get().payload?.docs[0].doc_hash).toBe("sha256:aaa");
     expect(store.activeDoc()?.key).toBe("main");
   });
@@ -94,7 +83,7 @@ describe("Store", () => {
     const store = new Store();
     store.applyPayload(payloadWithItems(["s1", "s2"], [doc("main", "h")]));
     store.set({ activeSummaryId: "s2" });
-    store.applyPayload(payloadWithItems(["s1"], [doc("main", "h")]), { force: true });
+    store.applyPayload(payloadWithItems(["s1"], [doc("main", "h")]));
     expect(store.get().activeSummaryId).toBeNull();
   });
 
@@ -102,7 +91,7 @@ describe("Store", () => {
     const store = new Store();
     store.applyPayload(payloadWithItems(["s1", "s2"], [doc("main", "h")]));
     store.set({ activeSummaryId: "s1" });
-    store.applyPayload(payloadWithItems(["s1", "s2"], [doc("main", "h")]), { force: true });
+    store.applyPayload(payloadWithItems(["s1", "s2"], [doc("main", "h")]));
     expect(store.get().activeSummaryId).toBe("s1");
   });
 
@@ -112,17 +101,16 @@ describe("Store", () => {
     store.applyPayload(payloadWithItems(["s1"], docs));
     store.set({ activeDocKey: "r30" });
     // Refresh where r30 still exists → stays focused.
-    store.applyPayload(payloadWithItems(["s1"], docs), { force: true });
+    store.applyPayload(payloadWithItems(["s1"], docs));
     expect(store.get().activeDocKey).toBe("r30");
     expect(store.activeDoc()?.key).toBe("r30");
     // r30 removed → falls back to payload.active_doc (primary).
-    store.applyPayload(payloadWithItems(["s1"], [doc("r26", "h1")]), { force: true });
+    store.applyPayload(payloadWithItems(["s1"], [doc("r26", "h1")]));
     expect(store.get().activeDocKey).toBe("r26");
   });
 
   it("initialState detects narrow via width", () => {
     const s = initialState();
     expect(typeof s.narrow).toBe("boolean");
-    expect(s.viewMode).toBe("reading");
   });
 });

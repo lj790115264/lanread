@@ -2,7 +2,6 @@
 
 export type Priority = "must_read" | "suggested" | "optional";
 export type SourceStatus = "matched" | "shifted" | "drifted" | "stale";
-export type ViewMode = "reading" | "editing";
 
 export interface BlockInfo {
   id: string;
@@ -44,7 +43,6 @@ export interface UiState {
   last_active_summary_id: string | null;
   summary_scroll_ratio: number;
   doc_scroll_ratio: number;
-  view_mode: ViewMode;
   notes_visible: boolean;
   notes_ratio: number;
 }
@@ -89,11 +87,6 @@ export interface DocumentPayload {
   summary_html: string | null;
   /** Present whenever a summary is paired; empty content = no notes yet. */
   notes: NotesInfo | null;
-}
-
-export interface SaveOutcome {
-  doc_hash: string;
-  payload: DocumentPayload;
 }
 
 export interface ChangedEvent {

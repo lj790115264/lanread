@@ -2,6 +2,7 @@
 
 import { Highlighter } from "../state/highlighter";
 import { highlightCodeIn } from "../highlight";
+import { renderDiffBlocksIn } from "../diffview";
 import { renderMermaidIn } from "./mermaid";
 import type { DocInfo, MappingDoc } from "../types";
 
@@ -77,6 +78,7 @@ export class DocView {
     this.highlighter.render({ blocks: doc.blocks, mapping }, activeSummaryId, docKey);
     void renderMermaidIn(this.container);
     void highlightCodeIn(this.container);
+    renderDiffBlocksIn(this.container);
     if (scrollRatio > 0) {
       this.setScrollRatio(scrollRatio);
     }
@@ -109,13 +111,20 @@ export class DocView {
     return this.scroller;
   }
 
-  /** 阅读模式：滚动定位到某块并短暂闪烁（悬浮窗跳转）。 */
+  /** 阅读模式：滚动定位到某块并短暂闪烁（悬浮窗跳转）。
+   * 代码块有行级高亮层时，额外把高亮行滚进块内视口。 */
   scrollToBlock(blockId: string): void {
     const el = this.container.querySelector<HTMLElement>(`[data-block-id="${blockId}"]`);
     if (!el) return;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.classList.add("lr-jump-flash");
     window.setTimeout(() => el.classList.remove("lr-jump-flash"), 1400);
+    if (el.tagName === "PRE") {
+      const overlay = el.querySelector<HTMLElement>(".lr-code-overlay");
+      if (overlay) {
+        el.scrollTop = Math.max(0, overlay.offsetTop - 12);
+      }
+    }
   }
 
   /** 编辑模式：定位到块对应的源码行。 */

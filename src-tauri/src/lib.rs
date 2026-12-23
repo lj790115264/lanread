@@ -34,7 +34,6 @@ pub fn run() {
             commands::open_document,
             commands::open_new_window,
             commands::reload_document,
-            commands::save_document,
             commands::save_notes,
             commands::save_ui_state,
             commands::reveal_in_folder,

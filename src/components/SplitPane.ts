@@ -11,7 +11,6 @@ export interface SplitPaneHandles {
   notesPane: HTMLElement;
   summaryPane: HTMLElement;
   docPane: HTMLElement;
-  editorPane: HTMLElement;
 }
 
 export class SplitPane {
@@ -111,17 +110,16 @@ export class SplitPane {
     this.root.classList.add("lr-split");
   }
 
-  panes(notes: HTMLElement, summary: HTMLElement, doc: HTMLElement, editor: HTMLElement): SplitPaneHandles {
+  panes(notes: HTMLElement, summary: HTMLElement, doc: HTMLElement): SplitPaneHandles {
     notes.classList.add("lr-pane-notes");
     summary.classList.add("lr-pane-summary");
     doc.classList.add("lr-pane-doc");
-    editor.classList.add("lr-pane-editor");
     // 分割线：笔记|导读、导读|原文（构造时 root 可能已含全部面板）。
     notes.insertAdjacentElement("afterend", this.notesDivider);
     summary.insertAdjacentElement("afterend", this.summaryDivider);
     this.summaryPane = summary;
     this.apply();
-    return { notesPane: notes, summaryPane: summary, docPane: doc, editorPane: editor };
+    return { notesPane: notes, summaryPane: summary, docPane: doc };
   }
 
   apply(): void {

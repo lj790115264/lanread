@@ -51,13 +51,6 @@ impl ChangeKind {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveOutcome {
-    doc_hash: String,
-    payload: DocumentPayload,
-}
-
 // ---------------------------------------------------------------------------
 // Watcher wiring
 // ---------------------------------------------------------------------------
@@ -252,30 +245,6 @@ pub fn reload_document(
     with_session(&state, |_session| Ok(()))?;
     recompute_all(&app, &state.session.clone(), &state.store_dir)
         .map_err(<AppError as Into<CmdError>>::into)
-}
-
-#[tauri::command]
-pub fn save_document(
-    state: State<'_, AppState>,
-    path: String,
-    content: String,
-    base_hash: String,
-    force: bool,
-) -> Result<SaveOutcome, CmdError> {
-    with_session(&state, |session| {
-        let doc_hash = session::write_document(
-            session,
-            Path::new(&path),
-            &content,
-            &base_hash,
-            force,
-            &state.store_dir,
-        )?;
-        Ok(SaveOutcome {
-            doc_hash,
-            payload: session.payload(),
-        })
-    })
 }
 
 #[tauri::command]
