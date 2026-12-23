@@ -32,6 +32,11 @@ export function saveNotes(path: string, content: string): Promise<void> {
   return invoke("save_notes", { path, content });
 }
 
+/** Ctrl+N：新开一个独立应用窗口（独立进程，可打开不同文档）。 */
+export function openNewWindow(): Promise<void> {
+  return invoke("open_new_window");
+}
+
 export function saveUiState(uiState: UiState): Promise<void> {
   return invoke("save_ui_state", { uiState });
 }

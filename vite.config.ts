@@ -30,4 +30,24 @@ export default defineConfig(() => ({
     environment: "happy-dom",
     include: ["src/**/*.test.ts"],
   },
+  // CodeMirror 的 parseMixed（markdown 围栏内嵌语言高亮）依赖 @lezer/common
+  // 的单实例语义；分散的动态 import 会让 esbuild 把依赖拆进多个 chunk 造成
+  // 实例分裂（症状：codeLanguages 配置完全失效）。整组显式预构建去重。
+  optimizeDeps: {
+    include: [
+      "codemirror",
+      "@codemirror/view",
+      "@codemirror/state",
+      "@codemirror/language",
+      "@codemirror/language-data",
+      "@codemirror/commands",
+      "@codemirror/search",
+      "@codemirror/lang-markdown",
+      "@lezer/common",
+      "@lezer/markdown",
+      "@lezer/highlight",
+      "@lezer/lr",
+      "highlight.js/lib/common",
+    ],
+  },
 }));

@@ -396,6 +396,14 @@ async function main(): Promise<void> {
       notesPanel.flush();
       void saveDocument(false);
     }
+    // Ctrl+N：新开一个独立窗口（独立进程，可打开不同文档）。
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      void api.openNewWindow().catch((err) => {
+        const msg = (err as { message?: string })?.message ?? String(err);
+        alert(`新开窗口失败：${msg}`);
+      });
+    }
   });
   // 失焦前把未落盘的笔记立即写掉。
   window.addEventListener("blur", () => notesPanel.flush());

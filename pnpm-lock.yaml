@@ -32,6 +32,12 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
+      '@lezer/lr':
+        specifier: ^1.4.14
+        version: 1.4.14
+      '@lezer/markdown':
+        specifier: ^1.8.3
+        version: 1.8.3
       '@tauri-apps/api':
         specifier: ^2
         version: 2.13.0
@@ -44,6 +50,9 @@ importers:
       codemirror:
         specifier: ^6
         version: 6.0.2
+      highlight.js:
+        specifier: ^11.13.0
+        version: 11.13.0
       mermaid:
         specifier: ^13.0.0
         version: 13.0.0
@@ -1073,6 +1082,10 @@ packages:
 
   happy-dom@18.0.1:
     resolution: {integrity: sha512-qn+rKOW7KWpVTtgIUi6RVmTBZJSe2k0Db0vh1f7CWrWclkkc7/Q+FrOfkZIb2eiErLyqu5AXEzE7XthO9JVxRA==}
+    engines: {node: '>=20.0.0'}
+
+  highlight.js@11.13.0:
+    resolution: {integrity: sha512-eyn4tCkC3kKevzvqd8cCxa2q32BRvWj9unB3+4X+2O1JYYuet+bOcKi5eSmnj/T4efffovvinVoYZa0qO/PgQw==}
     engines: {node: '>=20.0.0'}
 
   js-tokens@9.0.1:
@@ -2322,6 +2335,8 @@ snapshots:
       '@types/node': 20.19.43
       '@types/whatwg-mimetype': 3.0.2
       whatwg-mimetype: 3.0.0
+
+  highlight.js@11.13.0: {}
 
   js-tokens@9.0.1: {}
 

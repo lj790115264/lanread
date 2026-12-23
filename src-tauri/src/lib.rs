@@ -32,6 +32,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::open_document,
+            commands::open_new_window,
             commands::reload_document,
             commands::save_document,
             commands::save_notes,

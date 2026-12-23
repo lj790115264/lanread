@@ -33,7 +33,7 @@ pnpm test           # 前端：store / 高亮状态机 / 分组逻辑
 
 ## 生成摘要（skill）
 
-已安装到 `~/.agents/skills/lanread-summarize/`。对任意 Markdown 说"生成 Lanread 摘要"即可产出带行号锚点的摘要文件。格式细节见 `skills/lanread-summarize/references/format.md`。
+已安装到 `~/.agents/skills/lanread-summarize/`（源码在仓库 `skills/lanread-summarize/`）。对任意 Markdown 说"生成 Lanread 摘要"即可；开写前会先问文档类型——**产品需求**按「总→模块→按钮→改动」（`references/prd-structure.md`），**概要设计±测试用例**按「总→大模块→小模块→明细→用例」（`references/design-tc-structure.md`），其他类型仍按叙事解读。格式契约见 `references/format.md`。
 
 摘要锚点失效后：点击工具栏"复制重算提示"，把失效条目与上下文交给 AI 重新生成；保存摘要文件后 Lanread 自动重新导入，同一条目（按主题+文本识别）保留 pin 与手动重选状态。
 

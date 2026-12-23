@@ -382,13 +382,118 @@ body.lr-dragging {
 .lr-doc-content pre {
   padding: 12px 14px;
   border-radius: 8px;
-  background: #f3f1ec;
+  background: #f6f8fa;
   overflow-x: auto;
+}
+
+/* 代码语法高亮：VS Code Light+ 配色（highlight.js class，懒加载后注入） */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag {
+  color: #0000ff;
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: #a31515;
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: #008000;
+  font-style: italic;
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+  color: #098658;
+}
+
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: #267f99;
+}
+
+.hljs-title,
+.hljs-title.function_,
+.hljs-section,
+.hljs-name {
+  color: #795e26;
+}
+
+.hljs-variable,
+.hljs-template-variable,
+.hljs-attr,
+.hljs-attribute {
+  color: #001080;
+}
+
+.hljs-built_in,
+.hljs-constant {
+  color: #0070c1;
+}
+
+.hljs-meta,
+.hljs-meta .hljs-keyword {
+  color: #af00db;
+}
+
+.hljs-deletion {
+  color: #a31515;
+  background: #ffebeb;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 700;
 }
 
 .lr-doc-content code {
   font-family: Consolas, "JetBrains Mono", monospace;
   font-size: 0.92em;
+}
+
+/* 图片：限制在栏宽内等比缩放，点击放大（见 .lr-img-lightbox） */
+.lr-doc-content img {
+  max-width: 100%;
+  height: auto;
+  cursor: zoom-in;
+  border-radius: 4px;
+}
+
+/* 点击放大的全屏遮罩：等比大图，点击任意处 / Esc 关闭 */
+.lr-img-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(28, 25, 23, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  cursor: zoom-out;
+}
+
+.lr-img-lightbox img {
+  max-width: min(92vw, 1200px);
+  max-height: 90vh;
+  object-fit: contain;
+  border-radius: 4px;
+  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.4);
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.lr-img-lightbox.panning {
+  cursor: grabbing;
 }
 
 .lr-doc-content table {
@@ -423,13 +528,29 @@ body.lr-dragging {
   line-height: 1.75;
 }
 
-.lr-summary-doc h1,
-.lr-summary-doc h2,
-.lr-summary-doc h3 {
-  font-size: 15px;
-  border-bottom: 1px solid var(--lr-border);
-  padding-bottom: 4px;
+/* 标题层级参照 Cursor：相邻级差要断崖式明显（正文 14px 基准） */
+.lr-summary-doc h1 {
+  font-size: 21px;
   margin: 18px 0 10px;
+}
+
+.lr-summary-doc h2 {
+  font-size: 17px;
+  margin: 18px 0 10px;
+}
+
+.lr-summary-doc h3 {
+  font-size: 13.5px;
+  font-weight: 600;
+  margin: 14px 0 8px;
+}
+
+.lr-summary-doc h4,
+.lr-summary-doc h5,
+.lr-summary-doc h6 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 12px 0 6px;
 }
 
 .lr-summary-doc p {
@@ -447,7 +568,7 @@ body.lr-dragging {
 }
 
 .lr-summary-doc pre {
-  background: #f3f1ec;
+  background: #f6f8fa;
   border-radius: 6px;
   padding: 8px 10px;
   font-size: 12px;

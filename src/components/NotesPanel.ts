@@ -39,6 +39,7 @@ interface CMNamespace {
   markdown: typeof import("@codemirror/lang-markdown");
   language: typeof import("@codemirror/language");
   commands: typeof import("@codemirror/commands");
+  langData: typeof import("@codemirror/language-data");
   tags: typeof import("@lezer/highlight").tags;
 }
 
@@ -101,9 +102,10 @@ export class NotesPanel {
         import("@codemirror/lang-markdown"),
         import("@codemirror/language"),
         import("@codemirror/commands"),
+        import("@codemirror/language-data"),
         import("@lezer/highlight"),
-      ]).then(([cm, view, state, markdown, language, commands, lezer]) => {
-        this.cm = { cm, view, state, markdown, language, commands, tags: lezer.tags };
+      ]).then(([cm, view, state, markdown, language, commands, langData, lezer]) => {
+        this.cm = { cm, view, state, markdown, language, commands, langData, tags: lezer.tags };
         return this.cm;
       });
     }
@@ -157,7 +159,7 @@ export class NotesPanel {
     if (this.view) return;
     void this.ensureLoaded().then((ns) => {
       if (this.view) return;
-      const { view, state, markdown, language, commands, tags } = ns;
+      const { view, state, markdown, language, commands, langData, tags } = ns;
       // 参照 notebook BodyEditor：标题放大加粗、粗体/斜体/删除线/链接/行内代码实时着色。
       const mdHighlight = language.HighlightStyle.define([
         { tag: tags.heading1, fontSize: "1.35em", fontWeight: "700", color: "#1c1917" },
@@ -184,7 +186,7 @@ export class NotesPanel {
         state: state.EditorState.create({
           doc: content,
           extensions: [
-            markdown.markdown({ base: markdown.markdownLanguage }),
+            markdown.markdown({ base: markdown.markdownLanguage, codeLanguages: langData.languages }),
             language.syntaxHighlighting(mdHighlight),
             view.placeholder("写下你对这份文档的思考；选中文字后右键可关联导读条目。"),
             view.EditorView.lineWrapping,

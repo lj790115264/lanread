@@ -5,6 +5,7 @@
  */
 
 import { PRIORITY_LABEL, STATUS_LABEL } from "../types";
+import { highlightCodeIn } from "../highlight";
 import { renderMermaidIn } from "./mermaid";
 import type { DocumentPayload, Item, Priority, SourceStatus } from "../types";
 
@@ -93,6 +94,9 @@ export class SummaryPanel {
 
   render(payload: DocumentPayload | null, activeId: string | null, notedKeys?: Set<string>): void {
     this.hideHover();
+    // 用户正在面板内框选复制时跳过重渲染（innerHtml 重建会销毁选区）；
+    // 同一 payload 的后续刷新（如徽标同步）在下一次无选区时自然补上。
+    if (payload && payload === this.payload && this.hasSelectionInside()) return;
     this.payload = payload;
     this.activeId = activeId;
     if (!payload || !payload.summary_html) {
@@ -111,11 +115,13 @@ export class SummaryPanel {
     this.listEl.classList.add("lr-summary-doc");
     this.listEl.innerHTML = payload.summary_html;
     void renderMermaidIn(this.listEl);
+    void highlightCodeIn(this.listEl);
 
     // Wire anchor links: clicking ¶ behaves like clicking its entry.
     this.listEl.querySelectorAll('a[href^="lanread://"], a[href^="#L"]').forEach((a) => {
       a.addEventListener("click", (e) => {
         e.preventDefault();
+        if (this.hasSelectionInside()) return; // 框选复制优先
         const entry = (a as HTMLElement).closest("[data-item-id]");
         if (entry) this.cb.onItemClick(entry.getAttribute("data-item-id")!);
       });
@@ -166,7 +172,11 @@ export class SummaryPanel {
         chip.title = `${STATUS_LABEL[st]}：${item.sources.filter((s) => s.status === st).length} 个锚点`;
         el.appendChild(chip);
       }
-      el.addEventListener("click", () => this.cb.onItemClick(item.id));
+      // 框选复制优先：有选区时不触发激活（激活会重渲染面板、销毁选区）。
+      el.addEventListener("click", () => {
+        if (this.hasSelectionInside()) return;
+        this.cb.onItemClick(item.id);
+      });
       el.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         this.showContext(item, e);
@@ -248,6 +258,13 @@ export class SummaryPanel {
     if (top < 8) top = 8;
     this.hoverPop.style.left = `${left}px`;
     this.hoverPop.style.top = `${top}px`;
+  }
+
+  /** 面板内是否存在未折叠的文字选区（用户正在框选复制）。 */
+  private hasSelectionInside(): boolean {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
+    return this.listEl.contains(sel.getRangeAt(0).commonAncestorContainer);
   }
 
   scrollRatio(): number {

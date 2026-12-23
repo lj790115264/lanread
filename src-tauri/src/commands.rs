@@ -304,6 +304,19 @@ pub fn save_notes(state: State<'_, AppState>, path: String, content: String) -> 
     })
 }
 
+/// Spawn a fresh app process (a new independent window). Each process keeps
+/// its own session/watcher/mapping store, so windows can open different
+/// documents without interfering with each other.
+#[tauri::command]
+pub fn open_new_window() -> Result<(), CmdError> {
+    let exe = std::env::current_exe()
+        .map_err(|e| CmdError::new("error", format!("无法定位应用: {}", e)))?;
+    std::process::Command::new(exe)
+        .spawn()
+        .map_err(|e| CmdError::new("error", format!("启动新窗口失败: {}", e)))?;
+    Ok(())
+}
+
 /// Reveal a source file in the OS file manager.
 #[tauri::command]
 pub fn reveal_in_folder(path: String) -> Result<(), CmdError> {
