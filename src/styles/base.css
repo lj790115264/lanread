@@ -165,7 +165,7 @@ body {
   width: calc((100% - 10px) * var(--summary-ratio));
   min-width: var(--summary-min);
   border-right: 1px solid var(--lr-border);
-  background: var(--lr-panel);
+  background: #f8f8f8;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -176,6 +176,7 @@ body {
   flex: 1 1 0;
   min-width: var(--doc-min);
   min-height: 0;
+  background: #f8f8f8;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -564,7 +565,7 @@ body.lr-dragging {
 }
 
 /* 点击放大的全屏遮罩：等比大图，点击任意处 / Esc 关闭 */
-.lr-img-lightbox {
+.lr-lightbox {
   position: fixed;
   inset: 0;
   z-index: 80;
@@ -576,18 +577,36 @@ body.lr-dragging {
   cursor: zoom-out;
 }
 
-.lr-img-lightbox img {
-  max-width: min(92vw, 1200px);
+.lr-lightbox.panning {
+  cursor: grabbing;
+}
+
+.lr-lightbox-stage {
+  width: min(92vw, 1400px);
   max-height: 90vh;
-  object-fit: contain;
+}
+
+.lr-lightbox img,
+.lr-lightbox svg {
+  max-width: 100%;
+  max-height: 88vh;
   border-radius: 4px;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.4);
   transform-origin: center center;
   will-change: transform;
 }
 
-.lr-img-lightbox.panning {
-  cursor: grabbing;
+.lr-lightbox img {
+  object-fit: contain;
+  background: #ffffff;
+}
+
+/* mermaid SVG 放大查看：白底卡片，线条图保持清晰、宽度撑满 stage */
+.lr-lightbox svg {
+  width: 100%;
+  height: auto;
+  background: #ffffff;
+  padding: 16px;
 }
 
 .lr-doc-content table {
@@ -624,41 +643,61 @@ body.lr-dragging {
 
 /* 标题层级参照 Cursor：相邻级差要断崖式明显（正文 14px 基准） */
 .lr-summary-doc h1 {
-  font-size: 21px;
-  margin: 18px 0 10px;
+  font-size: 25px;
+  margin: 14px 0 10px;
 }
 
 .lr-summary-doc h2 {
-  font-size: 17px;
-  margin: 18px 0 10px;
+  font-size: 20px;
+  margin: 14px 0 8px;
 }
 
 .lr-summary-doc h3 {
-  font-size: 13.5px;
+  font-size: 15.5px;
   font-weight: 600;
-  margin: 14px 0 8px;
+  margin: 10px 0 5px;
 }
 
 .lr-summary-doc h4,
 .lr-summary-doc h5,
 .lr-summary-doc h6 {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
-  margin: 12px 0 6px;
+  margin: 8px 0 4px;
 }
 
 .lr-summary-doc p {
   margin: 8px 0;
 }
 
+/* 列表圆点自绘：间距完全可控（原生 marker 的槽宽不受 padding 控制，
+   圆点与文字的距离曾恒定无法调近）。调"圆点-文字间距"= li padding-left
+   与 ::before left 的差值。 */
 .lr-summary-doc ul,
 .lr-summary-doc ol {
-  padding-left: 1.4em;
-  margin: 8px 0;
+  list-style: none;
+  padding-left: 0.5em;
+  margin: 3px 0;
 }
 
 .lr-summary-doc li {
-  margin: 6px 0;
+  position: relative;
+  padding-left: 12px;
+  margin: 0;
+}
+
+.lr-summary-doc li::before {
+  content: "•";
+  position: absolute;
+  left: 4px;
+  top: 0;
+  color: inherit;
+}
+
+/* 加粗文字更粗（粗体片段在正文里不够醒目） */
+.lr-summary-doc strong,
+.lr-summary-doc b {
+  font-weight: 900;
 }
 
 .lr-summary-doc pre {
@@ -678,8 +717,9 @@ body.lr-dragging {
 /* 含锚点的条目：内联可点 + 轻量控件。 */
 .lr-doc-item {
   border-radius: 8px;
-  padding: 4px 8px 4px 6px;
-  margin: 2px -8px;
+  /* padding-left 不在此处定义：由 .lr-summary-doc li 统一控制圆点-文字间距 */
+  padding: 1px 8px 1px 0;
+  margin: 0 -8px;
   cursor: pointer;
   transition: background 0.15s ease;
 }

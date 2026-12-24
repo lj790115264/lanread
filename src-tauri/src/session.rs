@@ -131,9 +131,10 @@ pub struct Session {
     pub summary_path: Option<PathBuf>,
     pub summary_hash: String,
     pub summary_text: String,
-    /// Free-form personal notes sidecar (`<stem>.notes.md`, one whole
-    /// Markdown document per source doc); present when a summary is paired.
-    /// `notes_text`/`notes_hash` are empty when the file does not exist yet.
+    /// Folder-level personal notes sidecar (`lanread-notes.md` in the summary
+    /// directory, shared by all documents of that folder); present when a
+    /// summary is paired. `notes_text`/`notes_hash` are empty when the file
+    /// does not exist yet.
     pub notes_path: Option<PathBuf>,
     pub notes_text: String,
     pub notes_hash: String,
@@ -143,25 +144,25 @@ pub struct Session {
     pub watcher: Option<WatcherHandle>,
 }
 
-/// Derive the notes sidecar path from the summary path:
-/// `<stem>.summary.md` → `<stem>.notes.md` in the same directory.
+/// Derive the notes sidecar path: ONE notes file per FOLDER (shared across
+/// all documents/summaries in that directory), named `lanread-notes.md`.
+/// The dedicated prefix avoids clashing with a user document named notes.md.
+pub const NOTES_MARKER: &str = "<!-- lanread-notes: v1 -->";
+
 pub fn notes_path_for(summary_path: &Path) -> PathBuf {
-    let stem = summary_path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default()
-        .strip_suffix(".summary.md")
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| {
-            summary_path
-                .file_stem()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default()
-        });
     summary_path
         .parent()
         .unwrap_or(Path::new("."))
-        .join(format!("{}.notes.md", stem))
+        .join("lanread-notes.md")
+}
+
+/// 校验已存在的 lanread-notes.md 是我们创建的笔记（首行带标记）：
+/// 文件夹里恰有用户同名文档时禁用笔记，绝不覆盖用户内容。
+fn notes_file_is_ours(path: &Path) -> bool {
+    match fs::read_to_string(path) {
+        Ok(content) => content.starts_with(NOTES_MARKER),
+        Err(_) => false,
+    }
 }
 
 impl Session {
@@ -436,6 +437,12 @@ pub fn open_session(given: &Path, store_dir: &Path) -> Result<Session, AppError>
         let (summary_text, _) = read_text(summary_path)?;
         import_summary(&mut session, summary_path, &summary_text);
     }
+    // 防御：同名文件已存在但不是我们的笔记（无首行标记）→ 是用户的文档，禁用笔记。
+    if let Some(np) = &session.notes_path {
+        if np.exists() && !notes_file_is_ours(np) {
+            session.notes_path = None;
+        }
+    }
     reload_notes(&mut session);
 
     session.sync_mapping_paths();
@@ -545,6 +552,14 @@ pub fn write_notes(session: &mut Session, content: &str) -> Result<String, AppEr
     let Some(path) = session.notes_path.clone() else {
         return Err(AppError::NotFound("没有配对的摘要，笔记不可用".to_string()));
     };
+    // 首次创建时写入首行标记（打开时校验它，防止覆盖文件夹里用户的同名文档）。
+    let full = if path.exists() || content.starts_with(NOTES_MARKER) {
+        content.to_string()
+    } else if content.is_empty() {
+        format!("{}\n", NOTES_MARKER)
+    } else {
+        format!("{}\n{}\n", NOTES_MARKER, content)
+    };
     // Atomic write (same pattern as write_document).
     let dir = path
         .parent()
@@ -554,11 +569,11 @@ pub fn write_notes(session: &mut Session, content: &str) -> Result<String, AppEr
     let tmp = tempfile::Builder::new()
         .prefix(".lanread-notes-")
         .tempfile_in(&dir)?;
-    std::io::Write::write_all(&mut tmp.as_file(), content.as_bytes())?;
+    std::io::Write::write_all(&mut tmp.as_file(), full.as_bytes())?;
     tmp.persist(&path).map_err(|e| AppError::Io(e.error))?;
 
-    let hash = store::content_hash(content.as_bytes());
-    session.notes_text = content.to_string();
+    let hash = store::content_hash(full.as_bytes());
+    session.notes_text = full.clone();
     session.notes_hash = hash.clone();
     Ok(hash)
 }
@@ -762,9 +777,9 @@ mod tests {
         write(&sum, "## 主题\n\n- 要点 [¶](lanread://L1)\n");
         let mut session = open_session(&doc, store.path()).expect("open");
 
-        // Path derives from the summary, same directory.
+        // Path is folder-level: one lanread-notes.md per directory.
         let notes_path = session.notes_path.clone().expect("notes path");
-        assert_eq!(notes_path, sum.with_file_name("doc.notes.md"));
+        assert_eq!(notes_path, sum.with_file_name("lanread-notes.md"));
         assert!(!notes_path.exists());
         let before = session.payload().notes.expect("notes always present");
         assert!(before.content.is_empty());
@@ -796,8 +811,9 @@ mod tests {
         assert!(payload.notes.expect("notes").content.is_empty());
         assert!(recompute_notes(&mut session).expect("still-empty").is_none());
 
-        // Notes survive a session reopen (keyed by the summary's directory).
-        write(&notes_path, "重开后仍在 [¶](lanread://s/k2)。\n");
+        // Notes survive a session reopen (folder-level file, marked as ours).
+        let marked = format!("{}\n重开后仍在 [¶](lanread://s/k2)。\n", NOTES_MARKER);
+        write(&notes_path, &marked);
         let reopened = open_session(&doc, store.path()).expect("reopen");
         assert_eq!(reopened.notes_text.contains("重开后仍在"), true);
     }
@@ -817,5 +833,42 @@ mod tests {
             other => panic!("expected NotFound, got {:?}", other),
         }
         assert!(recompute_notes(&mut session).expect("no-op").is_none());
+    }
+
+    #[test]
+    fn folder_notes_shared_between_summaries() {
+        let docs_dir = tempfile::tempdir().expect("docs tmp");
+        let store = tempfile::tempdir().expect("store tmp");
+        let d1 = docs_dir.path().join("a.summary.md");
+        let d2 = docs_dir.path().join("b.summary.md");
+        write(&docs_dir.path().join("a.md"), "甲内容。\n");
+        write(&d1, "---\nlanread:\n  source: ./a.md\n---\n- 要点 [¶](lanread://L1)\n");
+        write(&docs_dir.path().join("b.md"), "乙内容。\n");
+        write(&d2, "---\nlanread:\n  source: ./b.md\n---\n- 要点 [¶](lanread://L1)\n");
+        let s1 = open_session(&d1, store.path()).expect("open a");
+        let s2 = open_session(&d2, store.path()).expect("open b");
+        // 同一文件夹的两份摘要共享同一份笔记文件。
+        assert_eq!(s1.notes_path, s2.notes_path);
+        assert!(s1.notes_path.as_ref().unwrap().ends_with("lanread-notes.md"));
+    }
+
+    #[test]
+    fn notes_disabled_when_sidecar_name_is_a_source_doc() {
+        let docs_dir = tempfile::tempdir().expect("docs tmp");
+        let store = tempfile::tempdir().expect("store tmp");
+        // 用户恰好有一篇名为 lanread-notes.md 的原文档 → 笔记必须禁用。
+        let notes_as_doc = docs_dir.path().join("lanread-notes.md");
+        write(&notes_as_doc, "这是一篇正文文档，不是笔记。\n");
+        let sum = docs_dir.path().join("c.summary.md");
+        write(&docs_dir.path().join("c.md"), "内容。\n");
+        write(&sum, "---\nlanread:\n  source: ./c.md\n---\n- 要点 [¶](lanread://L1)\n");
+        let session = open_session(&sum, store.path()).expect("open");
+        assert!(session.notes_path.is_none());
+        assert!(session.payload().notes.is_none());
+        // 原文档内容未被改写。
+        assert_eq!(
+            fs::read_to_string(&notes_as_doc).expect("read"),
+            "这是一篇正文文档，不是笔记。\n"
+        );
     }
 }

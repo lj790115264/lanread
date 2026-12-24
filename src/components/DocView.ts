@@ -4,6 +4,7 @@ import { Highlighter } from "../state/highlighter";
 import { highlightCodeIn } from "../highlight";
 import { renderDiffBlocksIn } from "../diffview";
 import { renderMermaidIn } from "./mermaid";
+import { appLightbox, wireMermaidClicks } from "../lightbox";
 import type { DocInfo, MappingDoc } from "../types";
 
 export class DocView {
@@ -14,17 +15,6 @@ export class DocView {
   private highlighter: Highlighter;
   private blockByLine: { start: number; end: number; id: string }[] = [];
   private currentKey: string | null = null;
-  /** 点击放大的全屏遮罩（挂 body，构造时 buildLightbox 创建）。 */
-  private lightbox!: HTMLElement;
-  private lightboxImg!: HTMLImageElement;
-  /** lightbox 缩放/平移状态（Ctrl+滚轮缩放、拖动平移）。 */
-  private lbZoom = 1;
-  private lbPanX = 0;
-  private lbPanY = 0;
-  private lbPanning = false;
-  private lbMoved = false;
-  private lbLastX = 0;
-  private lbLastY = 0;
 
   constructor(root: HTMLElement) {
     this.container = document.createElement("div");
@@ -43,7 +33,7 @@ export class DocView {
     this.scroller.appendChild(this.container);
 
     this.highlighter = new Highlighter(this.container);
-    this.buildLightbox();
+    wireMermaidClicks(this.container, appLightbox);
   }
 
   onSwitchDoc: ((key: string) => void) | null = null;
@@ -79,6 +69,7 @@ export class DocView {
     void renderMermaidIn(this.container);
     void highlightCodeIn(this.container);
     renderDiffBlocksIn(this.container);
+    wireMermaidClicks(this.container, appLightbox);
     if (scrollRatio > 0) {
       this.setScrollRatio(scrollRatio);
     }
@@ -147,94 +138,10 @@ export class DocView {
         el.title = "点击放大查看";
         el.addEventListener("click", (e) => {
           e.stopPropagation();
-          this.openLightbox(el.currentSrc || el.src, el.alt);
+          appLightbox.openWithImage(el.currentSrc || el.src, el.alt);
         });
       });
     });
-  }
-
-  /** 点击放大：全屏遮罩 + 等比大图；Ctrl+滚轮缩放、拖动平移，
-   * 点击空白处（未拖动时）/ Esc 关闭，右键可复制图片。 */
-  private openLightbox(src: string, alt: string): void {
-    this.lightboxImg.src = src;
-    this.lightboxImg.alt = alt;
-    this.lbZoom = 1;
-    this.lbPanX = 0;
-    this.lbPanY = 0;
-    this.applyLightboxTransform();
-    this.lightbox.style.display = "";
-  }
-
-  private buildLightbox(): void {
-    this.lightbox = document.createElement("div");
-    this.lightbox.className = "lr-img-lightbox";
-    this.lightbox.style.display = "none";
-    this.lightboxImg = document.createElement("img");
-    this.lightboxImg.title =
-      "Ctrl+滚轮缩放，拖动平移，点击空白处关闭；右键可复制图片";
-    this.lightbox.appendChild(this.lightboxImg);
-    // Ctrl+滚轮缩放（preventDefault 阻止页面级缩放）。
-    this.lightbox.addEventListener(
-      "wheel",
-      (e) => {
-        if (!e.ctrlKey) return;
-        e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-        this.lbZoom = Math.min(8, Math.max(0.2, this.lbZoom * factor));
-        this.applyLightboxTransform();
-      },
-      { passive: false },
-    );
-    // 拖动平移；位移超过阈值时抑制随后的 click 关闭。
-    this.lightbox.addEventListener("pointerdown", (e) => {
-      this.lbPanning = true;
-      this.lbMoved = false;
-      this.lbLastX = e.clientX;
-      this.lbLastY = e.clientY;
-      this.lightbox.setPointerCapture(e.pointerId);
-    });
-    this.lightbox.addEventListener("pointermove", (e) => {
-      if (!this.lbPanning) return;
-      const dx = e.clientX - this.lbLastX;
-      const dy = e.clientY - this.lbLastY;
-      if (Math.abs(dx) + Math.abs(dy) > 2) this.lbMoved = true;
-      this.lbLastX = e.clientX;
-      this.lbLastY = e.clientY;
-      if (this.lbMoved) {
-        this.lbPanX += dx;
-        this.lbPanY += dy;
-        this.lightbox.classList.add("panning");
-        this.applyLightboxTransform();
-      }
-    });
-    this.lightbox.addEventListener("pointerup", () => {
-      this.lbPanning = false;
-      this.lightbox.classList.remove("panning");
-    });
-    this.lightbox.addEventListener("click", () => {
-      if (!this.lbMoved) this.closeLightbox();
-    });
-    document.addEventListener("keydown", (e) => {
-      // 放大视图开着时 Esc 只关闭它，不冒泡到全局（避免顺带清除导读条目激活）。
-      if (e.key === "Escape" && this.lightbox.style.display !== "none") {
-        e.stopPropagation();
-        this.closeLightbox();
-      }
-    });
-    document.body.appendChild(this.lightbox);
-  }
-
-  private applyLightboxTransform(): void {
-    this.lightboxImg.style.transform = `translate(${this.lbPanX}px, ${this.lbPanY}px) scale(${this.lbZoom})`;
-  }
-
-  private closeLightbox(): void {
-    this.lightbox.style.display = "none";
-    this.lightboxImg.src = "";
-    this.lbZoom = 1;
-    this.lbPanX = 0;
-    this.lbPanY = 0;
-    this.applyLightboxTransform();
   }
 }
 
